@@ -1,0 +1,33 @@
+experiment: finetune_edgeface_ear
+split_manifest: manifests/split_vggface_ear.csv
+val_pairs: manifests/pairs_vggface_ear_val.csv
+data_root: null
+output_dir: results/runs/finetune_edgeface_ear
+
+model:
+  variant: edgeface_s_gamma_05
+  checkpoint: data/checkpoints/EdgeFace-S-GAMMA/edgeface_s_gamma_05.pt
+  embedding_dim: 512
+  input_size: 112
+
+training:
+  epochs: 12
+  batch_size: 32
+  lr: 0.0001
+  weight_decay: 0.05
+  num_workers: 4
+  amp: true
+  seed: 42
+  device: auto
+  limit: null
+
+arcface:
+  margin: 0.30
+  scale: 30.0
+
+validation:
+  every: 1
+  batch_size: 64
+  limit: null
+
+resume: null

@@ -1,0 +1,2 @@
+experiment,git_commit,model_variant,test_eer,test_eer_ci_low,test_eer_ci_high,gate_pass,test_roc_auc,test_tar_at_val_threshold,test_far_at_val_threshold,test_tar_at_far_0.01,test_tar_at_far_0.01_ci_low,test_tar_at_far_0.01_ci_high,test_tar_at_far_0.001,test_tar_at_far_0.001_ci_low,test_tar_at_far_0.001_ci_high
+e0_clean,,edgeface_s_gamma_05,0.45866666666666667,0.43558207649689945,0.48573605098489797,False,0.5565116666666667,0.539,0.4573333333333333,0.016666666666666666,0.007691666666666668,0.03064768897448242,0.0026666666666666666,0.00033898305084745765,0.006443297380585513

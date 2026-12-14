@@ -1,0 +1,425 @@
+"""Fine-tune EdgeFace-S on ear identities, then freeze it for E0.
+
+Training uses only the train split. The validation pair manifest selects the
+best checkpoint and threshold; the test split is never read here.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import random
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+import yaml
+from torch import nn
+from torch.utils.data import DataLoader
+
+from eartrust.data.identity_dataset import EarIdentityDataset
+from eartrust.data.manifest import (
+    PairManifest,
+    load_pair_manifest,
+    load_split_manifest,
+    resolve_image,
+)
+from eartrust.data.transforms import preprocess_image
+from eartrust.eval.metrics import compute_metrics
+from eartrust.models.arcface import FinetuneModel
+from eartrust.models.edgeface import load_edgeface_backbone
+from eartrust.paths import PROJECT_ROOT
+from eartrust.paths import data_root as default_data_root
+
+
+@dataclass(frozen=True, slots=True)
+class FinetuneConfig:
+    experiment: str
+    split_manifest: Path
+    val_pairs: Path
+    data_root: Path | None
+    output_dir: Path
+    model_variant: str
+    initial_checkpoint: Path | None
+    embedding_dim: int
+    input_size: int
+    epochs: int
+    batch_size: int
+    lr: float
+    weight_decay: float
+    num_workers: int
+    amp: bool
+    seed: int
+    margin: float
+    scale: float
+    val_every: int
+    val_batch_size: int
+    limit: int | None
+    val_limit: int | None
+    resume: Path | None
+    device: str = "auto"
+
+    @classmethod
+    def from_yaml(cls, path: str | Path) -> FinetuneConfig:
+        with Path(path).open(encoding="utf-8") as handle:
+            data: dict[str, Any] = yaml.safe_load(handle) or {}
+        try:
+            model = data["model"]
+            training = data["training"]
+            arcface = data["arcface"]
+            validation = data["validation"]
+            config = cls(
+                experiment=str(data["experiment"]),
+                split_manifest=_resolve(data["split_manifest"]),
+                val_pairs=_resolve(data["val_pairs"]),
+                data_root=_resolve_optional(data.get("data_root")),
+                output_dir=_resolve(data["output_dir"]),
+                model_variant=str(model["variant"]),
+                initial_checkpoint=_resolve_optional(model.get("checkpoint")),
+                embedding_dim=int(model.get("embedding_dim", 512)),
+                input_size=int(model.get("input_size", 112)),
+                epochs=int(training.get("epochs", 12)),
+                batch_size=int(training.get("batch_size", 32)),
+                lr=float(training.get("lr", 1e-4)),
+                weight_decay=float(training.get("weight_decay", 0.05)),
+                num_workers=int(training.get("num_workers", 4)),
+                amp=bool(training.get("amp", True)),
+                seed=int(training.get("seed", 42)),
+                device=str(training.get("device", "auto")),
+                margin=float(arcface.get("margin", 0.30)),
+                scale=float(arcface.get("scale", 30.0)),
+                val_every=int(validation.get("every", 1)),
+                val_batch_size=int(validation.get("batch_size", 64)),
+                limit=_optional_int(training.get("limit")),
+                val_limit=_optional_int(validation.get("limit")),
+                resume=_resolve_optional(data.get("resume")),
+            )
+        except KeyError as exc:
+            raise ValueError(f"missing config key: {exc}") from exc
+
+        if config.epochs <= 0 or config.batch_size <= 0:
+            raise ValueError("epochs and batch_size must be positive")
+        if config.num_workers < 0:
+            raise ValueError("num_workers must be non-negative")
+        if config.val_every <= 0 or config.val_batch_size <= 0:
+            raise ValueError("validation every/batch_size must be positive")
+        if config.input_size <= 0 or config.embedding_dim <= 0:
+            raise ValueError("input_size and embedding_dim must be positive")
+        return config
+
+
+def _resolve(path: str | Path) -> Path:
+    path = Path(path).expanduser()
+    return path if path.is_absolute() else PROJECT_ROOT / path
+
+
+def _resolve_optional(path: Any) -> Path | None:
+    return None if path is None else _resolve(path)
+
+
+def _optional_int(value: Any) -> int | None:
+    if value is None:
+        return None
+    result = int(value)
+    if result <= 0:
+        raise ValueError("limit must be positive")
+    return result
+
+
+def _resolve_data_root(config: FinetuneConfig) -> Path:
+    root = config.data_root if config.data_root is not None else default_data_root()
+    return root.expanduser().resolve()
+
+
+def _resolve_device(requested: str) -> torch.device:
+    if requested != "auto":
+        return torch.device(requested)
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
+
+
+def _seed_everything(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
+def _embed_paths(
+    paths: list[str],
+    model: FinetuneModel,
+    data_root: Path,
+    input_size: int,
+    batch_size: int,
+    device: torch.device,
+) -> dict[str, torch.Tensor]:
+    unique = sorted(set(paths))
+    embeddings: dict[str, torch.Tensor] = {}
+    for start in range(0, len(unique), batch_size):
+        batch_paths = unique[start : start + batch_size]
+        arrays = [
+            preprocess_image(resolve_image(data_root, path), size=input_size)
+            for path in batch_paths
+        ]
+        batch = torch.from_numpy(np.stack(arrays)).permute(0, 3, 1, 2)
+        batch = batch.to(device=device, dtype=torch.float32).div_(255.0)
+        with torch.inference_mode():
+            batch_embeddings = model.embed(batch).detach().cpu()
+        for path, embedding in zip(batch_paths, batch_embeddings, strict=True):
+            embeddings[path] = embedding
+    return embeddings
+
+
+def _limit_pairs(manifest: PairManifest, limit: int) -> PairManifest:
+    """Keep a validation subset with both classes (used for local smoke runs)."""
+    if limit >= len(manifest):
+        return manifest
+    genuine = [pair for pair in manifest.pairs if pair.label == 1]
+    impostor = [pair for pair in manifest.pairs if pair.label == 0]
+    if not genuine or not impostor:
+        raise ValueError("validation manifest must contain both pair classes")
+    genuine_count = min(len(genuine), max(1, limit // 2))
+    impostor_count = min(len(impostor), max(1, limit - genuine_count))
+    return PairManifest(
+        "val",
+        tuple(genuine[:genuine_count] + impostor[:impostor_count]),
+    )
+
+
+def _pair_metrics(
+    manifest: PairManifest,
+    model: FinetuneModel,
+    data_root: Path,
+    input_size: int,
+    batch_size: int,
+    device: torch.device,
+) -> dict[str, float]:
+    paths = [path for pair in manifest.pairs for path in (pair.path_a, pair.path_b)]
+    embeddings = _embed_paths(paths, model, data_root, input_size, batch_size, device)
+    scores = []
+    labels = []
+    for pair in manifest.pairs:
+        score = (embeddings[pair.path_a] * embeddings[pair.path_b]).sum()
+        scores.append(float(score))
+        labels.append(pair.label)
+    return compute_metrics(scores, labels)
+
+
+def _save_state(
+    path: Path,
+    model: FinetuneModel,
+    optimizer: torch.optim.Optimizer,
+    epoch: int,
+    best_val_eer: float,
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(
+        {
+            "backbone": model.backbone.state_dict(),
+            "arcface": model.arcface.state_dict(),
+            "optimizer": optimizer.state_dict(),
+            "epoch": epoch,
+            "best_val_eer": best_val_eer,
+        },
+        path,
+    )
+
+
+def train_finetune(config: FinetuneConfig) -> dict[str, Any]:
+    data_root = _resolve_data_root(config)
+    device = _resolve_device(config.device)
+    _seed_everything(config.seed)
+
+    split_manifest = load_split_manifest(config.split_manifest)
+    train_dataset = EarIdentityDataset(
+        split_manifest,
+        data_root,
+        image_size=config.input_size,
+        transform=None,
+        limit=config.limit,
+        seed=config.seed,
+    )
+    loader = DataLoader(
+        train_dataset,
+        batch_size=config.batch_size,
+        shuffle=True,
+        num_workers=config.num_workers,
+        pin_memory=device.type == "cuda",
+        drop_last=len(train_dataset) >= config.batch_size,
+        persistent_workers=config.num_workers > 0,
+        generator=torch.Generator().manual_seed(config.seed),
+    )
+
+    val_manifest = load_pair_manifest(
+        config.val_pairs,
+        split_manifest,
+        "val",
+        data_root=data_root,
+        check_files=False,
+    )
+    if config.val_limit is not None:
+        val_manifest = _limit_pairs(val_manifest, config.val_limit)
+
+    backbone = load_edgeface_backbone(
+        variant=config.model_variant,
+        checkpoint=config.initial_checkpoint,
+    )
+    model = FinetuneModel(
+        backbone,
+        embedding_dim=config.embedding_dim,
+        num_classes=train_dataset.num_identities,
+        input_size=config.input_size,
+        margin=config.margin,
+        scale=config.scale,
+    ).to(device)
+    criterion = nn.CrossEntropyLoss()
+    optimizer = torch.optim.AdamW(
+        model.parameters(),
+        lr=config.lr,
+        weight_decay=config.weight_decay,
+    )
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+        optimizer,
+        T_max=max(config.epochs, 1),
+    )
+    amp_enabled = config.amp and device.type == "cuda"
+    scaler = torch.amp.GradScaler("cuda", enabled=amp_enabled)
+
+    start_epoch = 0
+    best_val_eer = float("inf")
+    if config.resume is not None:
+        state = torch.load(config.resume, map_location="cpu", weights_only=True)
+        model.backbone.load_state_dict(state["backbone"])
+        model.arcface.load_state_dict(state["arcface"])
+        optimizer.load_state_dict(state["optimizer"])
+        for optimizer_state in optimizer.state.values():
+            for key, value in optimizer_state.items():
+                if torch.is_tensor(value):
+                    optimizer_state[key] = value.to(device)
+        start_epoch = int(state["epoch"]) + 1
+        best_val_eer = float(state.get("best_val_eer", best_val_eer))
+        for _ in range(start_epoch):
+            scheduler.step()
+
+    output_dir = config.output_dir
+    output_dir.mkdir(parents=True, exist_ok=True)
+    with (output_dir / "training_config.json").open("w", encoding="utf-8") as handle:
+        json.dump(asdict(config), handle, indent=2, default=str)
+        handle.write("\n")
+
+    history: list[dict[str, Any]] = []
+    for epoch in range(start_epoch, config.epochs):
+        model.train()
+        total_loss = 0.0
+        total_images = 0
+        for images, labels in loader:
+            images = images.to(device, non_blocking=True)
+            labels = labels.to(device, non_blocking=True)
+            optimizer.zero_grad(set_to_none=True)
+            with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
+                logits = model(images, labels)
+                loss = criterion(logits, labels)
+            scaler.scale(loss).backward()
+            scaler.step(optimizer)
+            scaler.update()
+            total_loss += float(loss.detach()) * images.shape[0]
+            total_images += images.shape[0]
+        scheduler.step()
+
+        record: dict[str, Any] = {
+            "epoch": epoch,
+            "train_loss": total_loss / max(total_images, 1),
+        }
+        if (epoch + 1) % config.val_every == 0 or epoch == config.epochs - 1:
+            model.eval()
+            val_metrics = _pair_metrics(
+                val_manifest,
+                model,
+                data_root,
+                config.input_size,
+                config.val_batch_size,
+                device,
+            )
+            record["val_eer"] = val_metrics["eer"]
+            record["val_roc_auc"] = val_metrics["roc_auc"]
+            if val_metrics["eer"] < best_val_eer:
+                best_val_eer = val_metrics["eer"]
+                torch.save(
+                    model.backbone.state_dict(),
+                    output_dir / "best_backbone.pt",
+                )
+                best_val_eer = min(best_val_eer, val_metrics["eer"])
+        history.append(record)
+        print(
+            f"epoch {epoch + 1}/{config.epochs} "
+            f"loss={record['train_loss']:.4f} "
+            f"val_eer={record.get('val_eer', float('nan')):.4f}"
+        )
+        _save_state(output_dir / "last_state.pt", model, optimizer, epoch, best_val_eer)
+
+    metrics = {
+        "experiment": config.experiment,
+        "best_val_eer": best_val_eer,
+        "epochs": config.epochs,
+        "history": history,
+        "device": str(device),
+        "num_identities": train_dataset.num_identities,
+        "num_train_images": len(train_dataset),
+    }
+    with (output_dir / "metrics.json").open("w", encoding="utf-8") as handle:
+        json.dump(metrics, handle, indent=2)
+        handle.write("\n")
+    return metrics
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=PROJECT_ROOT / "configs/train/finetune_edgeface_ear.yaml",
+    )
+    parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument("--val-limit", type=int, default=None)
+    parser.add_argument("--epochs", type=int, default=None)
+    parser.add_argument("--batch-size", type=int, default=None)
+    parser.add_argument("--num-workers", type=int, default=None)
+    parser.add_argument("--device", type=str, default=None)
+    parser.add_argument("--output-dir", type=Path, default=None)
+    parser.add_argument("--resume", type=Path, default=None)
+    args = parser.parse_args(argv)
+
+    config = FinetuneConfig.from_yaml(args.config)
+    overrides: dict[str, Any] = {}
+    if args.limit is not None:
+        overrides["limit"] = args.limit
+    if args.val_limit is not None:
+        overrides["val_limit"] = args.val_limit
+    if args.epochs is not None:
+        overrides["epochs"] = args.epochs
+    if args.batch_size is not None:
+        overrides["batch_size"] = args.batch_size
+    if args.num_workers is not None:
+        overrides["num_workers"] = args.num_workers
+    if args.device is not None:
+        overrides["device"] = args.device
+    if args.output_dir is not None:
+        overrides["output_dir"] = _resolve(args.output_dir)
+    if args.resume is not None:
+        overrides["resume"] = _resolve(args.resume)
+    if overrides:
+        config = replace(config, **overrides)
+
+    metrics = train_finetune(config)
+    print(json.dumps(metrics, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

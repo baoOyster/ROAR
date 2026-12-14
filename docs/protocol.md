@@ -1,0 +1,319 @@
+# Evaluation Protocol (v1.6)
+
+Version 1.6 (2026-12-14). Supersedes v1.5. The zero-shot EdgeFace-S verifier
+failed E0 (EER 0.459, 95% CI 0.436-0.486). v1.6 permits domain adaptation of the
+primary verifier: EdgeFace-S is fine-tuned on train identities only, its best
+checkpoint is selected on validation identities, and it is frozen before E0 and
+E1. The zero-shot result remains in the paper as a failed baseline. E0 must be
+rerun with the ear-adapted frozen verifier; no E1-E5 run has been performed.
+
+Version 1.5 (2026-12-14). Supersedes v1.4 after the first E0 run exposed an
+under-specified sanity gate: the v1.4 rule accepted a near-chance EER of 0.459.
+v1.5 makes the gate explicit: clean E0 must have test EER <= 0.30 and a 95%
+identity-bootstrap CI upper bound <= 0.40. E0 fails under v1.5; no restoration
+experiment was run. The v1.4 E0 artifacts are retained as evidence, and E0 must
+be rerun under v1.5 after the verifier is fixed.
+
+Version 1.4 (2026-12-14). Supersedes v1.3 before the first E0 run. v1.4 adds the
+ROAR method conditions: the predicted occlusion mask conditions restoration as
+well as the gate, and the full method is compared with the E2-E4 baselines. No
+experiments were run under v1.3.
+
+Version 1.3 (2026-12-13). Supersedes v1.2 before the first E0 run. v1.1 switched
+the primary dataset to VGGFace-Ear; v1.2 audited that release and set the 24 px
+floor. v1.3 audits EarVN1.0: 164 identities, 28,412 images, 107-300 images per
+identity, shorter-side median 77 px, only 2.3% below 24 px, no unreadable headers,
+and 0 decode failures in a 5,000-image sample. EarVN1.0 is therefore an external
+unconstrained stress test with a low-resolution tail, not a uniformly
+low-resolution set. VGGFace-Ear remains primary for its 660 identities and
+published 600/60 split; its crops are smaller (median shorter side about 29 px
+train / 31 px test), so the quality controls in section 5.1 are mandatory.
+v1.0-v1.2 remain in git history.
+
+Status: frozen for the E0 rerun with an ear-adapted verifier. Any change requires
+a version bump and a rerun of every affected experiment (see section 12).
+
+## 1. Scope
+
+- Task: 1:1 ear verification (same identity vs different identity).
+- Enrollment (gallery) images are clean. Probe images may be occluded.
+- The primary claim is made on VGGFace-Ear.
+- EarVN1.0 is an external unconstrained stress test with a low-resolution tail,
+  reported separately and never pooled with the primary numbers.
+- Out of scope for E0-E5: 1:N identification, liveness / presentation-attack
+  detection, template protection, live video, mobile app.
+
+## 2. Datasets and roles
+
+| Dataset | Role | Rules |
+|---|---|---|
+| VGGFace-Ear | Primary development, validation, and test set | Published 600/60 identity-disjoint cropped set (234,651 JPEGs in the release); carve validation from the 600 train identities. The CSVs are detection metadata, not an image list. |
+| EarVN1.0 | External unconstrained stress test (low-resolution tail) | Identity-disjoint 70/15/15; separate tables; not used for the primary claim. |
+| AWE for Segmentation | Train ear segmentation | 1,000 images with binary masks; use its 750/250 train/test split. |
+| rpi_capture (phone) | Qualitative + cross-device check | Not part of the main test set unless protocol v2 says so. |
+
+- Never train on validation or test identities. This includes the GAN, the U-Net,
+  the occlusion estimator, the gate, and any calibration step.
+- Record the license and download source of every dataset in `data/README.md` or
+  `manifests/dataset_stats.md`:
+  - VGGFace-Ear: the release agreement covers the version audited for v1.2;
+    VGGFace2 images are not needed unless crops are regenerated.
+  - EarVN1.0: CC BY-NC 3.0; no commercial use or redistribution.
+- The self-captured set is biometric data: keep consent records outside the repo
+  and never commit images (`data/` is git-ignored).
+
+## 3. Identity-disjoint splits
+
+- Unit of splitting: identity, never image.
+- Every split must contain at least 10 identities.
+- Manifest: `manifests/split_<dataset>.csv`, UTF-8, LF, columns
+  `image,identity,split`, with `image` a POSIX path relative to `EARTRUST_DATA`.
+- Freeze each manifest at the first run, commit it, and record its SHA-256 in every
+  results row. Never regenerate a committed manifest; a new split is a new file
+  (`split_<dataset>_v2.csv`).
+
+### VGGFace-Ear (primary)
+
+- Official split: 600 train identities, 60 test identities. Audit that no identity
+  appears in both sets; if the audit finds overlap, build an identity-disjoint
+  split and report that the numbers are not comparable to the dataset paper.
+- Keep the 60 test identities as the test set. This preserves comparability with
+  the published split.
+- Carve validation from the 600 train identities: sort the identity strings, use
+  `numpy.random.default_rng(42).permutation(600)`, and take the first 90 as
+  validation, the remaining 510 as train. The test identities are never touched.
+- The result is 510 train / 90 validation / 60 test identities. Record the actual
+  counts after the audit.
+- Images: extract `CroppedEars/train600.rar` and `CroppedEars/test60.rar`. The
+  audited counts are 225,651 train crops (600 identities, 252-645 per identity)
+  and 9,000 test crops (60 identities, exactly 150 per identity). Identity is the
+  `nXXXXXX` class directory; ignore the wrapper roots (`train600c`, `2`).
+- Annotations: `detection_annotations_*_filtered.csv` are per-detection metadata
+  (bbox, score, mask_per, ear_nonear). They cover 1,650 train and 499 test
+  subjects, broader than the curated 600/60 set. For the 600 train identities the
+  CSV has exactly 225,651 rows and joins 1:1 to the crops; for the 60 test
+  identities it has 17,099 rows while the official test set has 9,000 crops.
+  Therefore the extracted files are the image list; join metadata on
+  (folder, file_img, num_object), where `num_object` is the `_<n>` suffix of the
+  crop filename. Never build the manifest from CSV folders alone.
+- Do not regenerate crops from VGGFace2; if crops are ever regenerated, record
+  the crop rule and treat it as a new dataset version.
+
+### EarVN1.0 (external)
+
+- Published: 164 subjects (98 male, 66 female), 28,412 images.
+- Audited release: 164 identity folders, 107-300 images per identity, 0 zero-byte
+  files, 0 unreadable headers. Shorter side p5/p50/p95 = 27/77/183 px; 97.7% pass
+  the 24 px floor. See `manifests/earvn1_stats.md`.
+- Split: sort the 164 identity strings, use
+  `numpy.random.default_rng(42).permutation(164)`, and assign 70% train, 15%
+  validation, 15% test in permuted order (about 114 / 25 / 25 identities).
+- Never pool EarVN1.0 pairs with VGGFace-Ear pairs. Report the two datasets in
+  separate tables.
+
+### AWE for Segmentation
+
+- Use the published 750/250 split for segmentation training and validation.
+- Identities are not used for verification; AWE images never enter the
+  verification train/val/test sets.
+
+## 4. Verification pairs
+
+- Pairs are generated inside a split, from distinct images.
+- Canonical order: sort the two paths, store the smaller first. Cosine similarity
+  is symmetric, so each unordered pair is stored once.
+- Genuine pairs: all unordered pairs of distinct images per identity, capped at 50
+  per identity. If over the cap, subsample deterministically with
+  `default_rng(42)`.
+- Impostor pairs: same total count as genuine pairs, sampled without replacement
+  across identities, balanced round-robin over identities, `default_rng(42)`.
+- Ratio genuine:impostor is 1:1. Report the actual counts, not the target.
+- Pair file: `manifests/pairs_<dataset>_<split>.csv`, columns
+  `pair_id,path_a,identity_a,path_b,identity_b,label` where label is 1 for
+  genuine and 0 for impostor.
+- Pair generation must be reproducible from the split manifest and the seeds
+  above; the script that generates it is committed in `scripts/`.
+- If a split has fewer than 20,000 impostor pairs, report TAR@FAR=1e-3 as
+  indicative only and do not use it for the main claim. With the VGGFace-Ear
+  60-identity test set this is the expected case: the main metric is
+  TAR@FAR=1e-2.
+
+## 5. Preprocessing
+
+- Decode, apply EXIF orientation, convert to RGB.
+- Pad to a square with edge replication, then resize to 112x112 (bilinear).
+  Do not stretch the image to a square.
+- Use the dataset's own ear crops. No landmark alignment is applied in v1.
+- Evaluation: no augmentation, no horizontal flip, no test-time adaptation.
+- Training augmentation (train split only): brightness/contrast jitter and small
+  translation. No horizontal flip (ears are asymmetric).
+- `raw/` is never modified. Everything goes to `interim/` and `processed/`.
+
+### 5.1 Quality control
+
+- Resolution floor: exclude images whose shorter side is below 24 px. Apply the
+  floor to every split of every dataset before pair generation; report the
+  exclusion count and rate per dataset. This floor is set at 24 px because the
+  audited VGGFace-Ear crops have a median shorter side of about 29 px (train) and
+  31 px (test); a 32 px floor would remove roughly half of the data. Report the
+  32 px subset as a sensitivity analysis: 44.6% of train crops and 49.0% of test
+  crops meet it.
+- Sharpness strata: compute the variance of the Laplacian on the 112x112
+  grayscale image. Derive tertile thresholds from the train split only, freeze
+  them in the data config, and apply the fixed thresholds to validation and test.
+  This is a crude stratifier, not a quality gold standard.
+- Also report resolution strata (24-31, 32-47, >=48 px) because both datasets are
+  low-resolution by construction.
+- Report all E0-E4 metrics overall and per sharpness stratum. If restoration gains
+  appear only in the low-sharpness stratum, that is evidence of deblurring rather
+  than occlusion restoration, and must be reported as such.
+- A BRISQUE or NIQE check may be added in the appendix, but it does not replace
+  the pre-registered Laplacian strata.
+
+## 6. Synthetic occlusion and controls
+
+- Occlusion is applied to probes only; enrollment stays clean.
+- Types: `rect` (hand/phone), `blob` (hair), `band` (scarf/collar), `multi`
+  (random erasing).
+- Severity: 10%, 30%, 50% of the image area.
+- Masks are deterministic per (image path, type, severity), generated with
+  `default_rng(42 + stable_hash(image_path, type, severity))`. Save the masks for
+  the test split as PNG under `data/interim/occlusion_masks/` so E1-E4 see exactly
+  the same occlusion.
+- Fill value: 0 (black). A mean-fill sensitivity check may be reported in the
+  appendix, but black is the primary condition.
+- The same occluded probe set is used for E1, E2, E3, and E4. Any mismatch
+  invalidates the comparison.
+- Restoration training uses clean/occluded pairs generated by the same function,
+  primary train identities only, seed 123.
+
+### 6.1 Blur control
+
+- To separate occlusion restoration from deblurring, add a control condition on
+  clean primary test probes: Gaussian blur with sigma 1.0 and sigma 2.0, no
+  occlusion.
+- Run E1 and E2 on this blurred-only set with the same frozen verifier and the
+  same models.
+- Compare the restoration gain on blur-only probes with the gain on occluded
+  probes. If the two are comparable, the restoration model is acting as a general
+  sharpener/enhancer; this must be stated explicitly in the paper.
+- The blur control is never used to tune the model. It is a diagnostic condition.
+
+## 7. Models and thresholds
+
+- Primary verifier: EdgeFace-S fine-tuned on the train identities of VGGFace-Ear,
+  checkpoint selected on validation identities, then frozen. Embedding is
+  L2-normalized and similarity is cosine. The zero-shot EdgeFace-S result is
+  reported separately as a failed baseline.
+- The fine-tuning split is identity-disjoint from validation and test. Test
+  identities are never used for training, early stopping, threshold selection, or
+  checkpoint selection.
+- Secondary verifier: MobileFaceNet, reported as a robustness check only.
+- Decision threshold: selected on validation pairs at EER, frozen for test.
+  Also report TAR at fixed FAR values from the same validation scores.
+- E0 sanity gate: run E0 on clean primary test images before any restoration
+  experiment. E0 passes only if test EER <= 0.30 and the 95% identity-bootstrap
+  CI upper bound is <= 0.40. Otherwise stop and fix the backbone, crop, or
+  preprocessing; do not proceed to E1-E5.
+- Ear segmentation: U-Net trained on the AWE 750-image train split, Dice + BCE,
+  input 112x112. Validation IoU on the AWE 250-image test split is reported; the
+  model is not tuned on verification test data.
+- Occlusion estimator: a lightweight model trained on synthetic occlusions from
+  primary train identities to predict the occlusion mask and area ratio. Used by
+  the restorer and the gate. At test time only the predicted mask/ratio is used;
+  ground-truth masks are training-only.
+- Trained components (segmentation, restoration, occlusion estimator, gate) use
+  three seeds: 0, 1, 2. Report mean and standard deviation.
+- The quality thresholds, blur sigmas, and crop rule are config values recorded
+  in the run metadata.
+
+## 8. Metrics and statistics
+
+- Primary: EER.
+- Secondary: TAR@FAR=1e-2, TAR@FAR=1e-3 (if the pair count allows), ROC-AUC.
+- Report per dataset, per occlusion type, per severity, per sharpness stratum,
+  and the macro average over the twelve type-severity cells
+  (4 types x 3 severities).
+- Confidence intervals: identity-cluster bootstrap, 1,000 resamples, 95%
+  percentile interval. Resample identities, not pairs.
+- Comparisons: paired bootstrap over identities on the score differences;
+  a difference is claimed only if the 95% CI excludes 0.
+- E1 (masked, no restoration) is the reference condition. No result is claimed
+  as an improvement without a CI excluding 0 versus E1.
+- The primary claim uses VGGFace-Ear only. EarVN1.0 results are reported in a
+  separate table as external validity; the two datasets are never pooled, and a
+  disagreement between them is reported, not hidden.
+- Blur-control results are reported separately from the occlusion results.
+- Do not select the operating threshold on test scores.
+
+## 9. Experiments E0-E4
+
+| ID | Operation | Output |
+|---|---|---|
+| E0 | Clean enrollment vs clean probe | Baseline EER/TAR/AUC + CIs |
+| E1 | Clean enrollment vs occluded probe, no restoration | Reference condition |
+| E2 | Occluded probe restored, then embedded | Restoration effect vs E1 |
+| E3 | Score fusion: `s = a*s_orig + (1-a)*s_restored` | `a` in {0.0, 0.1, ..., 1.0}, selected on validation, frozen for test |
+| E4 | Gate selects original or restored score | Gate trained on train identities, threshold on validation; report the full operating curve |
+
+- E0-E4 run on the primary VGGFace-Ear split.
+- EarVN1.0 external replication: run E0, E1, E2, and the single best variant
+  selected on the primary validation split. Do not select the variant on
+  EarVN1.0.
+- Blur control: run E1 and E2 on the sigma 1.0 and sigma 2.0 blur-only probe sets
+  of the primary test split.
+- E2, E3, and E4 must use the identical probe set and frozen verifier used by E1.
+- ROAR-L and ROAR-G are the proposed method conditions: predicted-mask guided
+  restoration with the identity-preserving loss, reliability-aware fusion, and a
+  gate. They are compared with E2-E4 and ablated component by component.
+- The gate input is the estimated occlusion ratio, an image-quality score, and the
+  verifier similarity; it must not read the ground-truth occlusion mask at test
+  time.
+- Report the latency of each variant (section 10) so the Pareto comparison is
+  possible.
+
+## 10. Edge benchmark (E5)
+
+- Hardware: Raspberry Pi 4B, record RAM, cooling, clock, OS image, and whether
+  throttling occurred. Batch size 1, input 112x112.
+- Runtime: TensorFlow Lite INT8 with XNNPACK, or ONNX Runtime; record versions.
+- Quantization: post-training quantization with 500 calibration images from the
+  primary train split. Use QAT only if PTQ drops TAR@FAR=1e-2 by more than
+  1 point.
+- Measurement: 50 warm-up inferences, then 5-10 minutes of continuous load at
+  maximum stable clock; report p50 and p95. Repeat 3 times and report the spread.
+- Log temperature (`vcgencmd measure_temp`) and throttle flags during the run.
+- Measure the verifier alone and the full pipeline (preprocess + embed)
+  separately. Camera I/O is excluded from the latency number.
+- Evaluate the quantized model on the primary test pairs and on the EarVN1.0
+  external test pairs; report the accuracy delta versus FP32 for each dataset.
+- The result is a Pareto curve (error vs p95 latency), not a single number.
+
+## 11. Reproducibility
+
+- Run directory: `results/runs/<exp>/<git-sha>-<config-hash>/`.
+- Every row in `results/tables/` must trace to: config file, git commit, split
+  manifest hash, pair manifest hash, quality-threshold values, and seed set.
+- Seeds: split 42, pairs 42, occlusion 42, restoration training 123, model
+  training 0/1/2.
+- Hyperparameters live only in config files. CLI overrides are allowed only if
+  they are written into the run's resolved config.
+- Record Python version, package versions, and hardware in the run metadata.
+- Record the release version, RAR SHA-256 hashes, extracted image counts
+  (225,651 train / 9,000 test), and the annotation join rate.
+
+## 12. Change control
+
+- v1.0-v1.2 were superseded before the first E0 run; no experiments were run
+  under any of them, so no reruns are required. They remain in git history.
+- v1.6 permits ear-domain fine-tuning of the primary verifier after zero-shot
+  EdgeFace-S failed E0. The verifier is frozen after fine-tuning; E0 must be
+  rerun and must pass the v1.5 gate before E1.
+- v1.5 made the E0 sanity gate explicit after the v1.4 run returned EER 0.459
+  (95% CI 0.436-0.486); the E0 run failed the gate; no E1-E5 experiment was run.
+- v1.4 added the ROAR method conditions before any E0 run; no experiments were
+  run under v1.3.
+- Any change to datasets, splits, pair generation, quality thresholds, occlusion,
+  metrics, or thresholds requires: a version bump in this file, a new manifest
+  file, and a rerun of all affected conditions.
+- Do not silently change a threshold or a split after seeing test scores.

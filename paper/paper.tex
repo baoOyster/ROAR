@@ -1,0 +1,343 @@
+\documentclass[conference]{IEEEtran}
+%\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\makeatletter
+\newcommand{\linebreakand}{%
+  \end{@IEEEauthorhalign}
+  \hfill\mbox{}\par
+  \mbox{}\hfill\begin{@IEEEauthorhalign}
+}
+\makeatother
+
+\begin{document}
+
+\title{ROAR: Reliability-Aware Occlusion-Aware Restoration for Ear Biometric Verification}
+
+\author{\IEEEauthorblockN{Nghiem Gia Bao}
+\IEEEauthorblockA{\textit{Faculty of Information and Communication Technology} \\
+\textit{CMC University}\\
+Ha Noi, Vietnam \\
+BCS240006@st.cmcu.edu.vn}
+\and
+\IEEEauthorblockN{Phan Hai Yen}
+\IEEEauthorblockA{\textit{Faculty of Information and Communication Technology} \\
+\textit{CMC University}\\
+Ha Noi, Vietnam \\
+BIT243233@st.cmcu.edu.vn}
+\linebreakand
+\IEEEauthorblockN{Nguyen Hong Phuc}
+\IEEEauthorblockA{\textit{Faculty of Information and Communication Technology} \\
+\textit{CMC University}\\
+Ha Noi, Vietnam \\
+BCS240036@st.cmcu.edu.vn}
+\and
+\IEEEauthorblockN{Le Hong Duy}
+\IEEEauthorblockA{\textit{Faculty of Information and Communication Technology} \\
+\textit{CMC University}\\
+Ha Noi, Vietnam \\
+lhduy@cmcu.edu.vn}
+}
+
+\maketitle
+
+\begin{abstract}
+% DRAFT: replace the final sentence with measured results after E0--E5.
+Ear biometric verification is contactless and remains usable when the face is
+partially covered, but real ear images are frequently occluded by hair,
+accessories, hands, or nearby objects. Image restoration can recover missing
+appearance, yet optimising pixel or perceptual fidelity alone may hallucinate
+identity evidence and hurt verification. Fixed restoration-then-fusion pipelines
+also ignore whether a particular restoration is trustworthy. This paper proposes
+ROAR, a reliability-aware occlusion-aware restoration method for ear
+verification. ROAR predicts an occlusion mask and severity, reconstructs the ear
+with a mask-guided restorer supervised by visible-region reconstruction and an
+identity-preserving loss through an ear-adapted frozen verifier, and optionally
+refines the restorer with a PatchGAN discriminator. A reliability head estimates per-pair
+fusion weights and a verification gate from the original and restored
+embeddings, so the final score adapts to the observed occlusion instead of using
+a fixed fusion coefficient. We evaluate ROAR on VGGFace-Ear and EarVN1.0 with a
+frozen evaluation protocol, component ablations, and an accuracy-latency
+benchmark on a Raspberry Pi 4B.
+\end{abstract}
+
+\begin{IEEEkeywords}
+ear biometrics, occlusion-aware restoration, identity-preserving learning,
+reliability gating, edge AI
+\end{IEEEkeywords}
+
+\section{Introduction}
+Ear biometrics provide a contactless and unobtrusive way to verify a person, and
+the ear remains visible in many settings where the face is partially covered.
+However, real acquisition conditions rarely provide a clean, fully visible ear:
+hair, earrings, hats, hands, and nearby objects can occlude part of the image.
+The degradation is not only a low-level image-quality problem. It removes
+identity evidence and can make two images of the same person look less similar
+than two images of different people.
+
+A natural remedy is to restore the occluded probe before verification. Most
+restoration models are trained to minimise reconstruction or perceptual error,
+which is not the objective of a biometric system. A restorer can produce a
+plausible ear while changing the identity cues that a verifier relies on, and a
+fixed restoration-then-fusion rule cannot know when the restored image should be
+trusted. This motivates a method that couples restoration with the verifier and
+makes the fusion decision reliability-aware.
+
+This paper introduces ROAR, a method with three coupled components:
+\begin{itemize}
+    \item an occlusion mask/severity predictor that conditions restoration on
+    the observed occlusion without requiring a ground-truth mask at test time;
+    \item a mask-guided identity-preserving restorer trained with visible-region
+    reconstruction, a frozen-verifier identity loss, and an optional PatchGAN
+    adversarial term; and
+    \item a reliability-aware fusion and gate that predicts per-pair weights for
+    the original and restored scores and decides when to fall back.
+\end{itemize}
+
+The method is evaluated on the primary VGGFace-Ear protocol and on EarVN1.0 as
+an external stress test. The evaluation compares ROAR with a frozen clean
+baseline, masked probes without restoration, fixed restoration, fixed score
+fusion, and gating variants. A Raspberry Pi 4B benchmark reports the
+accuracy-latency trade-off of the exported pipeline.
+
+% TODO: add the paper organization paragraph and the precise novelty statement.
+
+\section{Related Work}
+\subsection{Ear Biometrics}
+% TODO: review EarVN1.0, VGGFace-Ear, handcrafted and deep ear recognition, and
+% open-set verification evaluation.
+
+\subsection{Occlusion and Degradation}
+% TODO: review occlusion types, synthetic versus real occlusion, and robustness
+% studies for ear and face biometrics.
+
+\subsection{Restoration and Quality-Aware Recognition}
+% TODO: review image restoration, identity-preserving losses, quality-aware
+% fusion, and gating. Distinguish pixel/perceptual objectives from identity
+% objectives.
+
+\subsection{Edge Deployment}
+% TODO: review efficient face/ear backbones and edge inference constraints.
+
+\section{Proposed Method}
+\subsection{Problem Formulation}
+Let $x$ be an occluded probe and $m\in\{0,1\}^{H\times W}$ its occlusion mask,
+where $m=1$ marks an occluded pixel. A clean enrollment image is denoted by $y$.
+The frozen verifier $F$ maps an image to an L2-normalised embedding. For a pair
+$(x_a,x_b)$, the original verification score is
+\begin{equation}
+s_o=\cos\bigl(F(x_a),F(x_b)\bigr).
+\end{equation}
+The goal is to learn a restorer $G$ and a fusion rule that improve the score for
+genuine pairs without increasing the score for impostor pairs, and to expose a
+confidence signal for fallback.
+
+\subsection{Overview}
+ROAR has four stages. A mask predictor estimates the occlusion mask and severity.
+A mask-guided restorer reconstructs the probe. The frozen verifier embeds both
+the original and restored probes. Finally, a reliability head predicts fusion
+weights and a gate from the two embeddings and their scores. The restorer is
+trained with identity supervision; the reliability head is trained on pair
+labels after the restoration stage. At inference, only the mask predictor,
+restorer, verifier, and reliability head are executed.
+
+% TODO: add the architecture figure.
+
+\subsection{Occlusion Mask and Severity Prediction}
+The mask predictor $P$ receives the probe and produces a mask logit map and a
+severity scalar:
+\begin{equation}
+(\hat{m}_{\mathrm{logit}},\hat{\rho})=P(x).
+\end{equation}
+The soft mask is $\hat{m}=\sigma(\hat{m}_{\mathrm{logit}})$. The predicted mask
+is used as an input channel to the restorer; the severity is an auxiliary
+regression target and a gate feature. Ground-truth synthetic masks are used only
+during training, so the inference path does not require an occlusion annotation.
+
+\subsection{Identity-Preserving Mask-Guided Restoration}
+The restorer $G$ takes the probe and the predicted mask and produces
+$\hat{x}=G(x,\hat{m})$. Its training objective combines visible-region
+reconstruction, identity preservation, mask supervision, severity regression,
+and an optional adversarial term.
+
+The visible-region reconstruction loss prevents the model from being rewarded
+for synthesising pixels that were never observed:
+\begin{equation}
+\mathcal{L}_{\mathrm{vis}}=
+\frac{\sum_{i}(1-m_i)\,|\hat{x}_i-x_i|}
+{\sum_{i}(1-m_i)}.
+\end{equation}
+
+The identity-preserving loss uses the frozen verifier:
+\begin{equation}
+\mathcal{L}_{\mathrm{id}}=
+1-\cos\bigl(F(\hat{x}),F(y)\bigr),
+\end{equation}
+where $y$ is the clean counterpart of the occluded probe. This term penalises a
+restoration that is visually plausible but moves the embedding away from the
+clean identity representation. The mask and severity terms are
+\begin{align}
+\mathcal{L}_{\mathrm{mask}}&=
+\mathrm{BCE}(\hat{m}_{\mathrm{logit}},m),\\
+\mathcal{L}_{\mathrm{sev}}&=
+|\hat{\rho}-\mathrm{mean}(m)|.
+\end{align}
+
+When the optional discriminator $D$ is enabled, it is trained to separate clean
+from restored images,
+\begin{equation}
+\mathcal{L}_{D}=
+\frac{1}{2}\left[
+\mathrm{BCE}(D(y),1)+\mathrm{BCE}(D(\hat{x}),0)
+\right],
+\end{equation}
+while the generator receives the non-saturating adversarial loss
+\begin{equation}
+\mathcal{L}_{\mathrm{adv}}=\mathrm{BCE}(D(\hat{x}),1).
+\end{equation}
+The full restoration objective is
+\begin{equation}
+\mathcal{L}_{G}=
+\lambda_{\mathrm{vis}}\mathcal{L}_{\mathrm{vis}}
++\lambda_{\mathrm{id}}\mathcal{L}_{\mathrm{id}}
++\lambda_{\mathrm{mask}}\mathcal{L}_{\mathrm{mask}}
++\lambda_{\mathrm{sev}}\mathcal{L}_{\mathrm{sev}}
++\lambda_{\mathrm{adv}}\mathcal{L}_{\mathrm{adv}}.
+\end{equation}
+The discriminator is used only during training; it is not part of the edge
+inference graph. The non-GAN variant sets $\lambda_{\mathrm{adv}}=0$.
+
+\subsection{Reliability-Aware Fusion and Gating}
+The frozen verifier embeds the original and restored probes:
+\begin{equation}
+e_o=F(x),\qquad e_r=F(\hat{x}).
+\end{equation}
+For a pair, the original and restored scores are $s_o$ and $s_r$. A reliability
+head $H$ predicts two normalised fusion weights and a gate logit:
+\begin{equation}
+(w_o,w_r,g)=H(e_{o,a},e_{o,b},e_{r,a},e_{r,b},s_o,s_r,\hat{\rho}_a,\hat{\rho}_b),
+\end{equation}
+where $(w_o,w_r)=\mathrm{softmax}(\cdot)$ and $g$ is passed through a sigmoid.
+The fused score is
+\begin{equation}
+s=w_o s_o+w_r s_r.
+\end{equation}
+The gate is trained with pair labels and calibrated on validation identities. At
+test time, a pair below the frozen gate threshold is routed to a fallback policy
+(for example, the original score or a rejection decision) instead of trusting a
+low-reliability restoration.
+
+\subsection{Training and Inference}
+Training proceeds in two stages. In the first stage, the mask predictor and
+restorer are trained on clean/occluded pairs generated from the training
+identities; the verifier is frozen and the identity loss is computed through it.
+In the second stage, the restoration network and verifier are frozen and the
+reliability head is trained on verification pairs. An optional joint fine-tuning
+stage updates the restorer and reliability head together while keeping the
+verifier frozen.
+
+At inference, ROAR runs the mask predictor, the restorer, the frozen verifier on
+the original and restored probes, and the reliability head. Only the generator
+and the two embedding passes are needed; the discriminator and training losses
+are discarded.
+
+\subsection{Complexity and Edge Deployment}
+The method is designed for a CPU-only Raspberry Pi 4B. The mask predictor and
+restorer use a small channel width and share the same input resolution as the
+verifier. The optional discriminator is absent at inference. The edge export
+contains the mask predictor, the restorer, and the verifier; the reliability head
+is a small multilayer perceptron. The evaluation reports model size, p50/p95
+latency, and the accuracy-latency trade-off after post-training quantisation.
+
+\section{Experimental Setup}
+\subsection{Datasets and Splits}
+VGGFace-Ear is the primary dataset: 600 training identities, 60 test
+identities, and a validation split carved from the training identities. EarVN1.0
+is used as an external stress test and is never pooled with VGGFace-Ear. AWE for
+Segmentation provides ear masks for the segmentation component. A small
+phone-captured set is used only for qualitative and cross-device checks unless a
+later protocol version promotes it to the main test set. The primary verifier is
+EdgeFace-S fine-tuned on train identities, selected on validation identities,
+and then frozen; test identities are never used for adaptation.
+
+\subsection{Synthetic Occlusion Protocol}
+Occlusion is applied to probes only; enrollment images remain clean. The
+protocol uses four types (rectangle, blob, band, and multi-mask) and three
+severity levels (10\%, 30\%, and 50\% of the image area). Masks are deterministic
+per image, type, and severity, and the same occluded probe set is shared by all
+compared methods. Restoration training uses clean/occluded pairs generated by
+the same function from training identities only.
+
+\subsection{Metrics and Statistics}
+The primary metric is EER. Secondary metrics are TAR at FAR $=10^{-2}$ and
+$10^{-3}$ (when the pair count permits), and ROC-AUC. Results are reported
+overall, per occlusion type, per severity, and per sharpness stratum. Confidence
+intervals use identity-cluster bootstrap with 1,000 resamples. A difference is
+claimed only when the paired bootstrap interval excludes zero.
+
+\subsection{Baselines and Ablations}
+The comparison includes:
+\begin{itemize}
+    \item E0: frozen verifier on clean probes;
+    \item E1: frozen verifier on occluded probes without restoration;
+    \item E2: fixed restoration followed by verification;
+    \item E3: fixed score fusion of original and restored scores;
+    \item E4: gate selection without learned reliability weights;
+    \item ROAR-L and ROAR-G: the proposed method without and with the optional
+    adversarial term.
+\end{itemize}
+Ablations remove the mask conditioning, the identity loss, the learned fusion
+weights, and the gate in turn. The same probe set, verifier, and validation
+threshold policy are used throughout.
+
+\subsection{Implementation and Reproducibility}
+% TODO: record hardware, software versions, seeds, checkpoint hashes, manifest
+% hashes, and the resolved config for every run.
+
+\section{Results and Discussion}
+\subsection{Main Comparison}
+% TODO: report EER, TAR@FAR, and ROC-AUC for E0, E1, E2, E3, E4, ROAR-L, and
+% ROAR-G, with confidence intervals.
+
+\subsection{Ablation Study}
+% TODO: isolate mask conditioning, identity loss, learned fusion, gate, and
+% adversarial refinement.
+
+\subsection{External Validation}
+% TODO: report EarVN1.0 separately and discuss disagreement with VGGFace-Ear.
+
+\subsection{Edge Benchmark}
+% TODO: report Raspberry Pi 4B model size, p50/p95 latency, memory, and the
+% accuracy-latency Pareto curve.
+
+\subsection{Qualitative and Failure Analysis}
+% TODO: show representative restorations and failures, including identity
+% hallucination and occlusion types that the mask predictor misses.
+
+\section{Limitations and Ethics}
+The primary occlusion protocol is synthetic and cannot cover every real
+occlusion pattern. A restorer may hallucinate identity cues; the gate mitigates
+but does not eliminate this risk. The method is evaluated on ear crops, and its
+behaviour under extreme blur, motion, or low light remains to be measured. The
+phone-captured set is biometric data and requires consent; it is not committed to
+the repository. Dataset licences restrict redistribution, and the released model
+must state the licence and the training data used.
+
+\section{Conclusion}
+% TODO: summarise the measured effect of mask-guided identity-preserving
+% restoration, reliability-aware fusion, and gating, and state the limitations.
+
+\section*{Acknowledgment}
+% TODO: add funding and institutional acknowledgments if applicable.
+
+\section*{References}
+% TODO: replace with the real bibliography or switch to BibTeX before submission.
+
+\end{document}

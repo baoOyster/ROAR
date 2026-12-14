@@ -1,0 +1,6 @@
+# ROAR architecture. Evaluation/training hyperparameters belong in configs/exp/.
+input_size: 112
+embedding_dim: 512
+mask_channels: [16, 32, 64]
+restorer_channels: [16, 32, 64]
+reliability_hidden: 128

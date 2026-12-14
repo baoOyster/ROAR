@@ -1,0 +1,22 @@
+experiment: e0_clean
+split_manifest: manifests/split_vggface_ear.csv
+val_pairs: manifests/pairs_vggface_ear_val.csv
+test_pairs: manifests/pairs_vggface_ear_test.csv
+data_root: null
+model:
+  variant: edgeface_s_gamma_05
+  # Zero-shot EdgeFace-S baseline (failed E0). For the fine-tuned verifier use
+  # configs/exp/e0_clean_finetuned.yaml instead.
+  checkpoint: data/checkpoints/EdgeFace-S-GAMMA/edgeface_s_gamma_05.pt
+  input_size: 112
+  batch_size: 32
+  device: auto
+metrics:
+  far_targets: [0.01, 0.001]
+  bootstrap_samples: 1000
+  seed: 42
+  sanity_max_eer: 0.30
+  sanity_max_eer_ci_high: 0.40
+output:
+  run_dir: results/runs/e0_clean
+  table: results/tables/e0_clean.csv
