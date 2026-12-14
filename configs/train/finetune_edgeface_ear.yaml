@@ -6,7 +6,9 @@ output_dir: results/runs/finetune_edgeface_ear
 
 model:
   variant: edgeface_s_gamma_05
-  checkpoint: data/checkpoints/EdgeFace-S-GAMMA/edgeface_s_gamma_05.pt
+  # null: download the upstream EdgeFace-S checkpoint from Hugging Face.
+  # Set a local path only when running fully offline.
+  checkpoint: null
   embedding_dim: 512
   input_size: 112
 
