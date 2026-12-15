@@ -126,6 +126,13 @@ shared environment. Use a dedicated environment for export if needed.
 TFLite conversion route. On the Pi, `make install-edge` installs only ONNX
 Runtime. For a venv, activate it first and use the same optional targets.
 
+## Fine-tuning the ear verifier
+
+See [`docs/finetune_edgeface_ear.md`](docs/finetune_edgeface_ear.md) for the
+EdgeFace-S ear adaptation workflow, Colab/Drive setup, checkpoint upload, and E0
+rerun. The zero-shot verifier failed E0; do not start E1/ROAR until the
+fine-tuned verifier passes the E0 gate.
+
 ## Planned experiment order
 
 | ID | Contents | Config |
