@@ -67,6 +67,41 @@ My Drive/eartrust/ear_vggface.tar
 
 Do not upload the data to GitHub or Hugging Face.
 
+### Team workflow: use each member's own MyDrive
+
+For a small team, avoid shared-write Drive permissions. Share only the archive
+with Viewer access and let each member work in their own Drive:
+
+1. The owner shares the `ear_vggface.tar` link read-only.
+2. Each member copies it into their own Drive:
+   ```text
+   My Drive/eartrust/ear_vggface.tar
+   ```
+   Use **Make a copy** (duplicates the 1.5 GB archive and counts against the
+   member's quota) or download it locally and upload it to their own Drive.
+   Avoid relying on a shortcut to another person's file.
+3. Each member runs Colab with their own path:
+   ```text
+   /content/drive/MyDrive/eartrust/ear_vggface.tar
+   ```
+   Runs stay in that member's own `MyDrive/eartrust/runs/...`; there is no
+   shared writable folder to coordinate.
+4. When someone improves validation EER, they send the best artifact to the
+   model owner (or upload it if they are a repo collaborator):
+   - `best_backbone.pt` → `edgeface_s_gamma_05_ear.pt`;
+   - `metrics.json`;
+   - `training_config.json`;
+   - short note with validation EER, config hash, and commit.
+5. The model owner uploads the winning checkpoint to the private Hugging Face
+   repo with a tag (for example `v1.1-ear-bao`), updates the model card, and
+   announces the revision.
+6. Teammates update `checkpoint_revision` in
+   `configs/exp/e0_clean_finetuned.yaml`, pull the checkpoint from HF, and
+   rerun E0 locally. Keep old tags so results remain reproducible.
+
+Do not share or merge entire `runs/` folders. Only the selected best checkpoint
+and its metadata cross between members.
+
 ## 4. Local smoke test
 
 Use a tiny subset to verify the pipeline. This is not a real training run.
