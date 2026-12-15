@@ -10,6 +10,45 @@ verification under occlusion, and can the resulting pipeline run on an edge devi
 reliability-aware fusion/gate) -> component ablations against E0-E4 baselines ->
 external validation on EarVN1.0 -> accuracy-latency Pareto evaluation on real hardware.
 
+## Proposed architecture
+
+ROAR couples the frozen ear verifier with a small trainable restoration stack
+(`src/eartrust/models/roar.py`, `configs/model/roar.yaml`). Inference path:
+
+```mermaid
+flowchart TB
+    X["probe x (112x112x3)"] --> P["MaskPredictor (0.10M params)"]
+    P --> M["predicted mask"]
+    P --> RHO["severity rho"]
+    X --> R["MaskGuidedRestorer (U-Net, 0.24M)"]
+    M --> R
+    R --> XR["restored probe"]
+    X --> V["EdgeFace-S verifier (3.65M, frozen)"]
+    XR --> V
+    V --> EO["embeddings e_o"]
+    V --> ER["embeddings e_r"]
+    EO --> S1["score s_o = cos(e_a, e_b)"]
+    ER --> S2["score s_r = cos(e_a, e_b)"]
+    EO --> H["ReliabilityHead (0.27M)"]
+    ER --> H
+    RHO --> H
+    S1 --> H
+    S2 --> H
+    H --> W["fusion weights w_o, w_r"]
+    H --> GATE["gate g"]
+    S1 --> F["fused score s = w_o s_o + w_r s_r"]
+    S2 --> F
+    W --> F
+    GATE --> FB["g below threshold: fall back to s_o / reject"]
+```
+
+`pair_forward` runs both probes through this stack; the diagram shows one side.
+Training is two-stage: (1) mask predictor + restorer learn visible-region
+reconstruction and an identity-preserving loss through the frozen verifier;
+(2) the reliability head learns fusion weights and the gate on pair labels.
+Trainable total is ~0.61M (ROAR-L); the optional PatchGAN discriminator (0.17M)
+exists only for ROAR-G training and is never exported.
+
 ## Layout
 
 ```
