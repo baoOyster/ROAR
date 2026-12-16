@@ -1,0 +1,661 @@
+"""Two-stage ROAR trainer: restoration first, then the reliability head.
+
+Stage 1 trains the mask predictor and restorer with visible-region L1, the
+identity-preserving loss through the frozen verifier, mask BCE, and severity
+L1. The verifier is frozen throughout (protocol v1.6).
+
+Stage 2 freezes the restoration stack and trains the reliability head on pair
+labels with the fused-score objective, so weights and the gate learn when to
+trust the restored image.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import subprocess
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+import yaml
+from torch import nn
+from torch.utils.data import DataLoader
+
+from eartrust.data.manifest import load_pair_manifest, load_split_manifest
+from eartrust.data.occlusion import MaskSpec, full_grid
+from eartrust.data.restoration_pairs import RestorationPairDataset
+from eartrust.eval.metrics import compute_metrics
+from eartrust.eval.run_e0 import _resolve_data_root, _resolve_device
+from eartrust.losses import RestorationLoss, RestorationLossWeights
+from eartrust.models.edgeface import EdgeFaceVerifier
+from eartrust.models.roar import (
+    PatchDiscriminator,
+    ROARConfig,
+    ROARPipeline,
+)
+from eartrust.paths import PROJECT_ROOT
+
+
+@dataclass(frozen=True, slots=True)
+class ROARTrainConfig:
+    experiment: str
+    split_manifest: Path
+    val_pairs: Path
+    test_pairs: Path
+    data_root: Path | None
+    output_dir: Path
+    model_variant: str
+    checkpoint: Path | None
+    checkpoint_repo: str | None
+    checkpoint_file: str | None
+    checkpoint_revision: str | None
+    input_size: int
+    batch_size: int
+    device: str
+    epochs_stage1: int
+    epochs_stage2: int
+    lr_stage1: float
+    lr_stage2: float
+    weight_decay: float
+    num_workers: int
+    amp: bool
+    seed: int
+    margin: float
+    scale: float
+    adversarial: bool
+    loss_visible: float
+    loss_identity: float
+    loss_mask: float
+    loss_severity: float
+    loss_adversarial: float
+    val_every: int
+    val_batch_size: int
+    limit: int | None
+    val_limit: int | None
+    use_grid: bool
+    resume: Path | None
+
+    @classmethod
+    def from_yaml(cls, path: str | Path) -> ROARTrainConfig:
+        with Path(path).open(encoding="utf-8") as handle:
+            data: dict[str, Any] = yaml.safe_load(handle) or {}
+        try:
+            model = data["model"]
+            training = data["training"]
+            arcface = data.get("arcface", {})
+            losses = data["losses"]
+            validation = data["validation"]
+            occlusion = data.get("occlusion", {})
+            config = cls(
+                experiment=str(data["experiment"]),
+                split_manifest=_resolve(data["split_manifest"]),
+                val_pairs=_resolve(data["val_pairs"]),
+                test_pairs=_resolve(data["test_pairs"]),
+                data_root=_resolve_optional(data.get("data_root")),
+                output_dir=_resolve(data["output_dir"]),
+                model_variant=str(model["variant"]),
+                checkpoint=_resolve_optional(model.get("checkpoint")),
+                checkpoint_repo=model.get("checkpoint_repo"),
+                checkpoint_file=model.get("checkpoint_file"),
+                checkpoint_revision=model.get("checkpoint_revision"),
+                input_size=int(model.get("input_size", 112)),
+                batch_size=int(training.get("batch_size", 32)),
+                device=str(training.get("device", "auto")),
+                epochs_stage1=int(training.get("epochs_stage1", 8)),
+                epochs_stage2=int(training.get("epochs_stage2", 4)),
+                lr_stage1=float(training.get("lr_stage1", 2e-4)),
+                lr_stage2=float(training.get("lr_stage2", 2e-4)),
+                weight_decay=float(training.get("weight_decay", 1e-4)),
+                num_workers=int(training.get("num_workers", 4)),
+                amp=bool(training.get("amp", True)),
+                seed=int(training.get("seed", 123)),
+                margin=float(arcface.get("margin", 0.30)),
+                scale=float(arcface.get("scale", 30.0)),
+                adversarial=bool(losses.get("adversarial", False)),
+                loss_visible=float(losses.get("visible", 1.0)),
+                loss_identity=float(losses.get("identity", 0.5)),
+                loss_mask=float(losses.get("mask", 0.5)),
+                loss_severity=float(losses.get("severity", 0.1)),
+                loss_adversarial=float(losses.get("adversarial_weight", 0.01)),
+                val_every=int(validation.get("every", 1)),
+                val_batch_size=int(validation.get("batch_size", 64)),
+                limit=_optional_int(training.get("limit")),
+                val_limit=_optional_int(validation.get("val_limit")),
+                use_grid=bool(occlusion.get("use_grid", False)),
+                resume=_resolve_optional(data.get("resume")),
+            )
+        except KeyError as exc:
+            raise ValueError(f"missing config key: {exc}") from exc
+        if config.epochs_stage1 < 0 or config.epochs_stage2 < 0:
+            raise ValueError("epochs must be non-negative")
+        if config.batch_size <= 0 or config.val_batch_size <= 0:
+            raise ValueError("batch sizes must be positive")
+        if config.num_workers < 0:
+            raise ValueError("num_workers must be non-negative")
+        if config.input_size <= 0:
+            raise ValueError("input_size must be positive")
+        if not 0.0 <= config.loss_identity <= 2.0:
+            raise ValueError("loss_identity weight must be in [0, 2]")
+        return config
+
+
+def _resolve(path: str | Path) -> Path:
+    path = Path(path).expanduser()
+    return path if path.is_absolute() else PROJECT_ROOT / path
+
+
+def _resolve_optional(path: Any) -> Path | None:
+    return None if path is None else _resolve(path)
+
+
+def _optional_int(value: Any) -> int | None:
+    if value is None:
+        return None
+    result = int(value)
+    if result <= 0:
+        raise ValueError("limit must be positive")
+    return result
+
+
+def _seed_everything(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
+def _git_commit() -> str | None:
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return result.stdout.strip() or None
+
+
+def _limit_pairs(manifest, limit: int | None):
+    if limit is None or limit >= len(manifest):
+        return manifest
+    genuine = [pair for pair in manifest.pairs if pair.label == 1]
+    impostor = [pair for pair in manifest.pairs if pair.label == 0]
+    if not genuine or not impostor:
+        raise ValueError("pair manifest must contain both classes")
+    genuine_count = min(len(genuine), max(1, limit // 2))
+    impostor_count = min(len(impostor), max(1, limit - genuine_count))
+    from eartrust.data.manifest import PairManifest
+
+    return PairManifest(
+        manifest.split,
+        tuple(genuine[:genuine_count] + impostor[:impostor_count]),
+    )
+
+
+def _spec_pool(config: ROARTrainConfig) -> tuple[MaskSpec, ...]:
+    if config.use_grid:
+        return full_grid()
+    # Training uses one representative cell by default; the full grid is a
+    # curriculum option (each epoch samples a different cell).
+    return (MaskSpec("rect", 0.30),)
+
+
+def _epoch_spec(
+    config: ROARTrainConfig,
+    specs: tuple[MaskSpec, ...],
+    epoch: int,
+    rng: random.Random,
+) -> MaskSpec:
+    if config.use_grid and len(specs) > 1:
+        return specs[epoch % len(specs)]
+    return specs[0]
+
+
+def _embed_from_arrays(
+    verifier: nn.Module,
+    arrays: list[np.ndarray],
+    device: torch.device,
+) -> torch.Tensor:
+    tensor = torch.from_numpy(np.stack(arrays)).permute(0, 3, 1, 2)
+    tensor = tensor.to(device=device, dtype=torch.float32).div_(255.0)
+    with torch.inference_mode():
+        return verifier(tensor).detach().cpu()
+
+
+def _val_metrics(
+    pipeline: ROARPipeline,
+    manifest,
+    data_root: Path,
+    input_size: int,
+    batch_size: int,
+    device: torch.device,
+) -> dict[str, float]:
+    from eartrust.data.manifest import resolve_image
+    from eartrust.data.occlusion import compose, occlusion_mask
+    from eartrust.data.transforms import preprocess_image
+
+    spec = MaskSpec("rect", 0.30)
+    enrollment_emb: dict[str, torch.Tensor] = {}
+    probe_emb: dict[str, torch.Tensor] = {}
+    paths = sorted({pair.path_a for pair in manifest.pairs})
+    arrays = [
+        preprocess_image(resolve_image(data_root, path), size=input_size) for path in paths
+    ]
+    for start in range(0, len(arrays), batch_size):
+        chunk = arrays[start : start + batch_size]
+        chunk_paths = paths[start : start + batch_size]
+        emb = _embed_from_arrays(pipeline.verifier, chunk, device)
+        for path, vector in zip(chunk_paths, emb, strict=True):
+            enrollment_emb[path] = vector
+
+    probe_paths = sorted({pair.path_b for pair in manifest.pairs})
+    for start in range(0, len(probe_paths), batch_size):
+        chunk_paths = probe_paths[start : start + batch_size]
+        occluded_arrays = []
+        clean_arrays = []
+        for path in chunk_paths:
+            image = preprocess_image(resolve_image(data_root, path), size=input_size)
+            mask = occlusion_mask(path, spec.occlusion_type, spec.severity, *image.shape[:2])
+            occluded_arrays.append(compose(image, mask, fill_value=0.0))
+            clean_arrays.append(image)
+        occluded = _embed_from_arrays(pipeline.verifier, occluded_arrays, device)
+        clean = _embed_from_arrays(pipeline.verifier, clean_arrays, device)
+        restored = pipeline.restore(
+            torch.from_numpy(np.stack(occluded_arrays)).permute(0, 3, 1, 2)
+            .to(device=device, dtype=torch.float32)
+            .div_(255.0)
+        )
+        restored_emb = pipeline.verifier(restored.restored).detach().cpu()
+        for index, path in enumerate(chunk_paths):
+            probe_emb[path] = (occluded[index], restored_emb[index], clean[index])
+
+    scores = {"original": [], "restored": [], "fused": []}
+    labels = []
+    with torch.inference_mode():
+        for pair in manifest.pairs:
+            enrollment = enrollment_emb[pair.path_a]
+            occluded, restored, clean = probe_emb[pair.path_b]
+            original_score = float((enrollment * occluded).sum())
+            restored_score = float((enrollment * restored).sum())
+            weights, _gate = pipeline.reliability_head(
+                enrollment.unsqueeze(0).to(device),
+                torch.zeros_like(enrollment).unsqueeze(0).to(device),
+                restored.unsqueeze(0).to(device),
+                torch.zeros_like(restored).unsqueeze(0).to(device),
+                torch.tensor([original_score], device=device),
+                torch.tensor([restored_score], device=device),
+            )
+            fused = weights[0, 0].item() * original_score + weights[0, 1].item() * restored_score
+            scores["original"].append(original_score)
+            scores["restored"].append(restored_score)
+            scores["fused"].append(fused)
+            labels.append(pair.label)
+
+    result: dict[str, float] = {}
+    for name, values in scores.items():
+        metrics = compute_metrics(values, labels)
+        result[f"{name}_eer"] = metrics["eer"]
+        result[f"{name}_roc_auc"] = metrics["roc_auc"]
+    return result
+
+
+def _save_state(
+    path: Path,
+    pipeline: ROARPipeline,
+    stage: int,
+    epoch: int,
+    optimizer: torch.optim.Optimizer,
+    best: float,
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(
+        {
+            "pipeline": pipeline.state_dict(),
+            "optimizer": optimizer.state_dict(),
+            "stage": stage,
+            "epoch": epoch,
+            "best": best,
+        },
+        path,
+    )
+
+
+def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
+    data_root = _resolve_data_root_from(config)
+    device = _resolve_device(config.device)
+    _seed_everything(config.seed)
+
+    split_manifest = load_split_manifest(config.split_manifest)
+    verifier = EdgeFaceVerifier.from_pretrained(
+        config.model_variant,
+        checkpoint=config.checkpoint,
+        repo_id=config.checkpoint_repo,
+        filename=config.checkpoint_file,
+        revision=config.checkpoint_revision,
+    ).to(device)
+    roar_config = ROARConfig(
+        input_size=config.input_size,
+        embedding_dim=512,
+    )
+    pipeline = ROARPipeline.from_config(roar_config, verifier).to(device)
+    loss_weights = RestorationLossWeights(
+        visible=config.loss_visible,
+        identity=config.loss_identity,
+        mask=config.loss_mask,
+        severity=config.loss_severity,
+        adversarial=config.loss_adversarial if config.adversarial else 0.0,
+    )
+    restoration_loss = RestorationLoss(loss_weights)
+
+    discriminator: PatchDiscriminator | None = None
+    disc_optimizer: torch.optim.Optimizer | None = None
+    if config.adversarial:
+        discriminator = PatchDiscriminator().to(device)
+        disc_optimizer = torch.optim.AdamW(
+            discriminator.parameters(),
+            lr=config.lr_stage1,
+            weight_decay=config.weight_decay,
+        )
+
+    specs = _spec_pool(config)
+    stage1_params = [
+        parameter
+        for parameter in list(pipeline.mask_predictor.parameters())
+        + list(pipeline.restorer.parameters())
+    ]
+    optimizer1 = torch.optim.AdamW(
+        stage1_params,
+        lr=config.lr_stage1,
+        weight_decay=config.weight_decay,
+    )
+    scaler = torch.amp.GradScaler("cuda", enabled=config.amp and device.type == "cuda")
+
+    output_dir = config.output_dir
+    output_dir.mkdir(parents=True, exist_ok=True)
+    with (output_dir / "training_config.json").open("w", encoding="utf-8") as handle:
+        json.dump(asdict(config), handle, indent=2, default=str)
+        handle.write("\n")
+
+    history: list[dict[str, Any]] = []
+    val_manifest = _limit_pairs(
+        load_pair_manifest(
+            config.val_pairs,
+            split_manifest,
+            "val",
+            data_root=data_root,
+            check_files=False,
+        ),
+        config.val_limit,
+    )
+
+    for epoch in range(config.epochs_stage1):
+        spec = _epoch_spec(config, specs, epoch, random.Random(config.seed + epoch))
+        dataset = RestorationPairDataset(
+            split_manifest,
+            str(data_root),
+            spec,
+            image_size=config.input_size,
+            limit=config.limit,
+            seed=config.seed + epoch,
+        )
+        loader = DataLoader(
+            dataset,
+            batch_size=config.batch_size,
+            shuffle=True,
+            num_workers=config.num_workers,
+            pin_memory=device.type == "cuda",
+            persistent_workers=config.num_workers > 0,
+        )
+        totals = {"visible": 0.0, "identity": 0.0, "mask": 0.0, "severity": 0.0, "adv": 0.0, "count": 0}
+        for occluded, clean, mask in loader:
+            occluded = occluded.to(device, non_blocking=True)
+            clean = clean.to(device, non_blocking=True)
+            mask = mask.to(device, non_blocking=True)
+            optimizer1.zero_grad(set_to_none=True)
+            with torch.amp.autocast(device_type=device.type, enabled=scaler.is_enabled()):
+                output = pipeline.restore(occluded)
+                loss, parts = restoration_loss(
+                    output.restored.float(),
+                    clean.float(),
+                    mask.float(),
+                    verifier,
+                    mask_logits=output.mask_logits.float() if output.mask_logits is not None else None,
+                    target_mask=mask.float(),
+                    predicted_severity=output.severity.float() if output.severity is not None else None,
+                    target_severity=None,
+                )
+                if config.adversarial and discriminator is not None:
+                    fake_logits = discriminator(output.restored.float())
+                    if "adversarial" not in parts:
+                        parts["adversarial"] = torch.nn.functional.binary_cross_entropy_with_logits(
+                            fake_logits,
+                            torch.ones_like(fake_logits),
+                        )
+                        loss = loss + restoration_loss.weights.adversarial * parts["adversarial"]
+            scaler.scale(loss).backward()
+            scaler.step(optimizer1)
+            scaler.update()
+            if config.adversarial and discriminator is not None and disc_optimizer is not None:
+                real_logits = discriminator(clean.float())
+                fake_logits = discriminator(output.restored.float().detach())
+                disc_loss = 0.5 * (
+                    torch.nn.functional.binary_cross_entropy_with_logits(
+                        real_logits, torch.ones_like(real_logits)
+                    )
+                    + torch.nn.functional.binary_cross_entropy_with_logits(
+                        fake_logits, torch.zeros_like(fake_logits)
+                    )
+                )
+                disc_optimizer.zero_grad(set_to_none=True)
+                disc_loss.backward()
+                disc_optimizer.step()
+            totals["count"] += occluded.shape[0]
+            for key in ("visible", "identity", "mask", "severity", "adversarial"):
+                if key in parts:
+                    totals["adv" if key == "adversarial" else key] += float(parts[key].detach())
+
+        record: dict[str, Any] = {
+            "stage": 1,
+            "epoch": epoch,
+            "spec": spec.label,
+            "train_visible": totals["visible"] / max(totals["count"], 1),
+            "train_identity": totals["identity"] / max(totals["count"], 1),
+        }
+        if (epoch + 1) % config.val_every == 0 or epoch == config.epochs_stage1 - 1:
+            metrics = _val_metrics(
+                pipeline, val_manifest, data_root, config.input_size, config.val_batch_size, device
+            )
+            record.update({f"val_{key}": value for key, value in metrics.items()})
+        history.append(record)
+        print(
+            f"stage1 epoch {epoch + 1}/{config.epochs_stage1} spec={spec.label} "
+            f"visible={record['train_visible']:.4f} identity={record['train_identity']:.4f}"
+        )
+        _save_state(output_dir / "last_state.pt", pipeline, 1, epoch, optimizer1, float("inf"))
+
+    if config.epochs_stage2 > 0:
+        pipeline.mask_predictor.eval()
+        for parameter in pipeline.mask_predictor.parameters():
+            parameter.requires_grad_(False)
+        for parameter in pipeline.restorer.parameters():
+            parameter.requires_grad_(False)
+        optimizer2 = torch.optim.AdamW(
+            pipeline.reliability_head.parameters(),
+            lr=config.lr_stage2,
+            weight_decay=config.weight_decay,
+        )
+        for epoch in range(config.epochs_stage2):
+            spec = _epoch_spec(config, specs, epoch, random.Random(config.seed + 1000 + epoch))
+            dataset = RestorationPairDataset(
+                split_manifest,
+                str(data_root),
+                spec,
+                image_size=config.input_size,
+                limit=config.limit,
+                seed=config.seed + 1000 + epoch,
+            )
+            loader = DataLoader(
+                dataset,
+                batch_size=config.batch_size,
+                shuffle=True,
+                num_workers=config.num_workers,
+                pin_memory=device.type == "cuda",
+                persistent_workers=config.num_workers > 0,
+            )
+            # Stage-2 pairs the same identity's clean and occluded images.
+            # Simplified: build pair scores from restoration batches and a
+            # pseudo-impostor from a second shuffled stream.
+            gate_loss_total = 0.0
+            count = 0
+            for occluded, clean, mask in loader:
+                occluded = occluded.to(device, non_blocking=True)
+                clean = clean.to(device, non_blocking=True)
+                mask = mask.to(device, non_blocking=True)
+                optimizer2.zero_grad(set_to_none=True)
+                with torch.inference_mode():
+                    emb_clean = verifier(clean)
+                    emb_restored = verifier(pipeline.restore(occluded).restored)
+                # Within-batch pairing: clean and restored images come from the
+                # same train identity, so the clean-clean score is a genuine
+                # target and a permuted stream gives impostor scores. The head
+                # learns to output weights that track which branch to trust.
+                batch_size = emb_clean.shape[0]
+                perm = torch.randperm(batch_size, device=device)
+                emb_perm = emb_restored[perm]
+
+                # Genuine branch: score the (enrollment=clean, probe=restored)
+                # pair; the head should rely on the restored branch.
+                genuine_scores = (emb_clean * emb_restored).sum(dim=1)
+                # Impostor branch: restored probe vs a different identity's
+                # enrollment.
+                impostor_scores = (emb_perm * emb_restored).sum(dim=1)
+
+                weights_g, _gate_g = pipeline.reliability_head(
+                    emb_clean,
+                    emb_restored,
+                    emb_restored,
+                    emb_clean,
+                    genuine_scores,
+                    (emb_restored * emb_clean).sum(dim=1),
+                    severity_a=None,
+                    severity_b=None,
+                )
+                weights_i, _gate_i = pipeline.reliability_head(
+                    emb_perm,
+                    emb_restored,
+                    emb_restored,
+                    emb_perm,
+                    impostor_scores,
+                    (emb_restored * emb_perm).sum(dim=1),
+                    severity_a=None,
+                    severity_b=None,
+                )
+
+                # Ranking objective: the fused genuine score must exceed the
+                # fused impostor score by a margin.
+                fused_genuine = weights_g[:, 0] * genuine_scores + weights_g[:, 1] * (
+                    emb_restored * emb_clean
+                ).sum(dim=1)
+                fused_impostor = weights_i[:, 0] * impostor_scores + weights_i[:, 1] * (
+                    emb_restored * emb_perm
+                ).sum(dim=1)
+                gate_loss = torch.nn.functional.softplus(
+                    8.0 * (fused_impostor - fused_genuine + 0.1)
+                ).mean()
+                gate_loss.backward()
+                optimizer2.step()
+                gate_loss_total += float(gate_loss.detach())
+                count += emb_clean.shape[0]
+            record2: dict[str, Any] = {
+                "stage": 2,
+                "epoch": epoch,
+                "spec": spec.label,
+                "gate_loss": gate_loss_total / max(count, 1),
+            }
+            history.append(record2)
+            print(f"stage2 epoch {epoch + 1}/{config.epochs_stage2} gate_loss={record2['gate_loss']:.4f}")
+            _save_state(output_dir / "last_state.pt", pipeline, 2, epoch, optimizer2, float("inf"))
+
+    torch.save(pipeline.state_dict(), output_dir / "roar_final.pt")
+    metrics_payload = {
+        "experiment": config.experiment,
+        "git_commit": _git_commit(),
+        "history": history,
+        "epochs_stage1": config.epochs_stage1,
+        "epochs_stage2": config.epochs_stage2,
+        "device": str(device),
+    }
+    with (output_dir / "metrics.json").open("w", encoding="utf-8") as handle:
+        json.dump(metrics_payload, handle, indent=2, default=str)
+        handle.write("\n")
+    return metrics_payload
+
+
+def _resolve_data_root_from(config: ROARTrainConfig) -> Path:
+    return _resolve_data_root(
+        _E0Shim(
+            split_manifest=config.split_manifest,
+            data_root=config.data_root,
+        )
+    )
+
+
+class _E0Shim:
+    def __init__(self, split_manifest: Path, data_root: Path | None) -> None:
+        self.split_manifest = split_manifest
+        self.data_root = data_root
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=PROJECT_ROOT / "configs/train/roar.yaml",
+    )
+    parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument("--val-limit", type=int, default=None)
+    parser.add_argument("--epochs-stage1", type=int, default=None)
+    parser.add_argument("--epochs-stage2", type=int, default=None)
+    parser.add_argument("--batch-size", type=int, default=None)
+    parser.add_argument("--num-workers", type=int, default=None)
+    parser.add_argument("--device", type=str, default=None)
+    parser.add_argument("--output-dir", type=Path, default=None)
+    args = parser.parse_args(argv)
+
+    config = ROARTrainConfig.from_yaml(args.config)
+    overrides: dict[str, Any] = {}
+    if args.limit is not None:
+        overrides["limit"] = args.limit
+    if args.val_limit is not None:
+        overrides["val_limit"] = args.val_limit
+    if args.epochs_stage1 is not None:
+        overrides["epochs_stage1"] = args.epochs_stage1
+    if args.epochs_stage2 is not None:
+        overrides["epochs_stage2"] = args.epochs_stage2
+    if args.batch_size is not None:
+        overrides["batch_size"] = args.batch_size
+    if args.num_workers is not None:
+        overrides["num_workers"] = args.num_workers
+    if args.device is not None:
+        overrides["device"] = args.device
+    if args.output_dir is not None:
+        overrides["output_dir"] = _resolve(args.output_dir)
+    if overrides:
+        config = replace(config, **overrides)
+
+    payload = train_roar(config)
+    print(json.dumps(payload, indent=2, default=str))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

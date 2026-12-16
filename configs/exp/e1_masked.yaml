@@ -1,0 +1,31 @@
+experiment: e1_masked
+split_manifest: manifests/split_vggface_ear.csv
+val_pairs: manifests/pairs_vggface_ear_val.csv
+test_pairs: manifests/pairs_vggface_ear_test.csv
+data_root: null
+
+model:
+  variant: edgeface_s_gamma_05
+  checkpoint: null
+  checkpoint_repo: baoOyster/eartrust-edgeface-s-ear
+  checkpoint_file: edgeface_s_gamma_05_ear.pt
+  checkpoint_revision: v1.0-ear
+  input_size: 112
+  batch_size: 32
+  device: auto
+
+occlusion:
+  # rect=hand/phone, blob=hair, band=scarf/collar, multi=random erasing
+  types: [rect, blob, band, multi]
+  severities: [0.1, 0.3, 0.5]
+  save_masks: true
+
+metrics:
+  far_targets: [0.01, 0.001]
+  bootstrap_samples: 1000
+  seed: 42
+
+output:
+  run_dir: results/runs/e1_masked
+  table: results/tables/e1_masked.csv
+  mask_bank: data/interim/occlusion_masks
