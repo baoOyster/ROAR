@@ -1,0 +1,46 @@
+# Reproduction of the VGG16 recipe from Ramos-Cooper et al., Sensors 2022
+# (https://doi.org/10.3390/s22051752), adapted to the frozen protocol splits.
+#
+# Paper recipe: ImageNet-pretrained VGG16, top dense layers re-initialized
+# (4096/4096/2622/600), SGD lr=0.001 decayed, 50 epochs, all layers trainable.
+# Their paper pads/crops to square 224x224 (VGGEar) or 112x224 (VGG16); here we
+# keep the protocol's 112x112 resize to stay comparable with EdgeFace-S runs.
+experiment: baseline_vgg16_ear
+split_manifest: manifests/split_vggface_ear.csv
+val_pairs: manifests/pairs_vggface_ear_val.csv
+data_root: null
+output_dir: results/runs/baseline_vgg16_ear
+
+model:
+  backbone: vgg16_bn
+  pretrained: imagenet
+  # Paper: 2622-d representation layer; we embed with the 512-d projected layer
+  # so cosine similarity matches the EdgeFace-S protocol (both L2-normalized).
+  embedding_dim: 512
+  input_size: 112
+  dropout: 0.5
+
+training:
+  epochs: 50
+  batch_size: 64
+  lr: 0.001
+  weight_decay: 0.0005
+  momentum: 0.9
+  num_workers: 4
+  # Disabled: fp16 NaN gradients through VGG16 avgpool on CUDA. Set true only
+  # after re-verifying stability.
+  amp: false
+  seed: 42
+  device: auto
+  limit: null
+
+loss:
+  margin: 0.30
+  scale: 30.0
+
+validation:
+  every: 1
+  batch_size: 128
+  limit: null
+
+resume: null

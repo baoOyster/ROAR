@@ -1,0 +1,35 @@
+# Verification eval of the reproduced VGG16 baseline (Ramos-Cooper et al.,
+# Sensors 2022) under the frozen protocol: clean EER first, then the 12
+# occlusion cells. Compare with EdgeFace-S E0 (13.98% clean) and E1.
+experiment: baseline_vgg16_test
+split_manifest: manifests/split_vggface_ear.csv
+val_pairs: manifests/pairs_vggface_ear_val.csv
+test_pairs: manifests/pairs_vggface_ear_test.csv
+data_root: null
+
+model:
+  backbone: vgg16_bn
+  # Set to null and fill repo/file/revision after the Colab upload; or point
+  # checkpoint at a local path for offline runs.
+  checkpoint: data/checkpoints/vgg16_bn_ear.pt
+  checkpoint_repo: baoOyster/eartrust-edgeface-s-ear
+  checkpoint_file: vgg16_bn_ear.pt
+  checkpoint_revision: v1.1-baseline-vgg16
+  embedding_dim: 512
+  input_size: 112
+  batch_size: 32
+  device: auto
+
+occlusion:
+  types: [rect, blob, band, multi]
+  severities: [0.1, 0.3, 0.5]
+
+metrics:
+  far_targets: [0.01, 0.001]
+  bootstrap_samples: 1000
+  seed: 42
+
+output:
+  run_dir: results/runs/baseline_vgg16_test
+  table: results/tables/baseline_vgg16_test.csv
+  mask_bank: data/interim/occlusion_masks

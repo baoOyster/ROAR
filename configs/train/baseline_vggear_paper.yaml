@@ -1,0 +1,44 @@
+# Published-recipe variant of the Ramos-Cooper et al. (Sensors 2022) baseline:
+# keep the VGGFace architecture (dense 4096/4096/2622) and fine-tune all layers
+# exactly as section 5.2 of the paper, then embed with the 2622-d layer to match
+# their published open-set numbers (Rank-1 95.00 on the 60-identity test set).
+#
+# Use this config when you want to compare against the published Rank-1/CMC
+# numbers. Use baseline_vgg16_ear.yaml for the 512-d cosine verification path
+# that matches the EdgeFace-S protocol.
+experiment: baseline_vggear_paper
+split_manifest: manifests/split_vggface_ear.csv
+val_pairs: manifests/pairs_vggface_ear_val.csv
+data_root: null
+output_dir: results/runs/baseline_vggear_paper
+
+model:
+  backbone: vgg16_bn
+  pretrained: imagenet
+  # 2622-d penultimate layer, matching the paper's open-set feature vector.
+  embedding_dim: 2622
+  input_size: 224
+  dropout: 0.5
+
+training:
+  epochs: 50
+  batch_size: 32
+  lr: 0.001
+  weight_decay: 0.0005
+  momentum: 0.9
+  num_workers: 4
+  amp: true
+  seed: 42
+  device: auto
+  limit: null
+
+loss:
+  margin: 0.30
+  scale: 30.0
+
+validation:
+  every: 1
+  batch_size: 64
+  limit: null
+
+resume: null

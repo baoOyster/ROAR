@@ -1,0 +1,38 @@
+experiment: roar_v1_test
+split_manifest: manifests/split_vggface_ear.csv
+val_pairs: manifests/pairs_vggface_ear_val.csv
+test_pairs: manifests/pairs_vggface_ear_test.csv
+data_root: null
+
+model:
+  variant: edgeface_s_gamma_05
+  input_size: 112
+  batch_size: 32
+  device: auto
+
+# Frozen verifier: same checkpoint as E0/E1 for a paired comparison.
+verifier:
+  repo: baoOyster/eartrust-edgeface-s-ear
+  file: edgeface_s_gamma_05_ear.pt
+  revision: v1.0-ear
+
+# Trained ROAR pipeline (stage1 + stage2) from the Colab run.
+roar:
+  checkpoint: null
+  repo: baoOyster/eartrust-edgeface-s-ear
+  file: roar_v1.pt
+  revision: main
+
+occlusion:
+  types: [rect, blob, band, multi]
+  severities: [0.1, 0.3, 0.5]
+
+metrics:
+  far_targets: [0.01, 0.001]
+  bootstrap_samples: 1000
+  seed: 42
+
+output:
+  run_dir: results/runs/roar_v1_test
+  table: results/tables/roar_v1_test.csv
+  mask_bank: data/interim/occlusion_masks
