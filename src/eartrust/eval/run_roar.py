@@ -135,20 +135,23 @@ def _strip_module_prefix(state_dict: dict) -> dict:
     """Remap checkpoint keys saved with a deeper wrapper nesting.
 
     Colab checkpoints store every submodule under ``verifier.<...>`` (the
-    pipeline there wrapped an already-frozen verifier); the local pipeline
-    holds ``mask_predictor``/``restorer``/``reliability_head``/``verifier`` at
-    the top level and the raw backbone inside the verifier. Mask/restore keys
-    drop the ``verifier.`` prefix; backbone keys collapse
-    ``verifier.backbone.<...>`` to ``verifier.<...>``.
+    pipeline there wrapped the frozen verifier); the local pipeline holds
+    ``mask_predictor``/``restorer``/``reliability_head``/``verifier`` at the
+    top level with the backbone inside the verifier at
+    ``verifier.backbone.<...>``. Key names are already correct for both shapes:
+    mask/restore keys arrive as ``verifier.<submodule>`` and the backbone keys
+    arrive as ``verifier.backbone.<...>``; the mapping keeps them as-is so the
+    wrapped verifier (rescaling plus L2-normalization) is preserved.
     """
     remapped = {}
     for key, value in state_dict.items():
-        new_key = key.removeprefix("verifier.backbone.")
-        new_key = new_key.removeprefix("verifier.") if key.startswith("verifier.backbone.") else new_key
-        if new_key.startswith(("mask_predictor.", "restorer.", "reliability_head.")):
-            pass
-        elif not new_key.startswith("verifier."):
-            new_key = "verifier." + new_key
+        if key.startswith("verifier.backbone."):
+            # Colab pipeline held the raw backbone: map to verifier.backbone.
+            new_key = "verifier.backbone." + key.removeprefix("verifier.backbone.")
+        elif key.startswith("verifier."):
+            new_key = key
+        else:
+            new_key = key
         remapped[new_key] = value
     return remapped
 
@@ -166,9 +169,8 @@ def _load_roar_pipeline(
             filename=config.verifier_file,
             revision=config.verifier_revision,
         )
-    backbone = verifier.backbone
     architecture = ROARConfig(input_size=config.input_size)
-    pipeline = ROARPipeline.from_config(architecture, backbone)
+    pipeline = ROARPipeline.from_config(architecture, verifier)
     if config.roar_checkpoint is None:
         if config.roar_repo is None:
             raise ValueError("roar checkpoint or repo must be set")
