@@ -103,6 +103,7 @@ def test_roar_eval_runs_end_to_end(tmp_path: Path) -> None:
         test_pairs=tmp_path / "test_pairs.csv",
         data_root=tmp_path,
         model_variant="dummy",
+        embedding_dim=512,
         input_size=16,
         batch_size=2,
         device="cpu",

@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -54,6 +55,7 @@ class ROAREvalConfig:
     test_pairs: Path
     data_root: Path | None
     model_variant: str
+    embedding_dim: int
     input_size: int
     batch_size: int
     device: str
@@ -91,6 +93,7 @@ class ROAREvalConfig:
                 test_pairs=_resolve(data["test_pairs"]),
                 data_root=_resolve_optional(data.get("data_root")),
                 model_variant=str(model["variant"]),
+                embedding_dim=int(model.get("embedding_dim", 512)),
                 input_size=int(model.get("input_size", 112)),
                 batch_size=int(model.get("batch_size", 32)),
                 device=str(model.get("device", "auto")),
@@ -322,6 +325,7 @@ def _pair_weights(
 def run_roar_eval(
     config: ROAREvalConfig,
     verifier: EdgeFaceVerifier | None = None,
+    verifier_adapter: str | None = None,
 ) -> dict[str, Any]:
     """Run ROAR eval on the test split and return the full payload."""
     from eartrust.eval.metrics import compute_metrics
@@ -355,8 +359,13 @@ def run_roar_eval(
         check_files=True,
     )
 
-    pipeline = _load_roar_pipeline(config, device, verifier=verifier)
-    verifier = pipeline.verifier
+    if verifier_adapter == "vgg16":
+        from .vgg16_transfer import load_roar_pipeline_with_vgg16
+
+        pipeline, verifier = load_roar_pipeline_with_vgg16(config, device)
+    else:
+        pipeline = _load_roar_pipeline(config, device, verifier=verifier)
+        verifier = pipeline.verifier
 
     specs = full_grid(config.types, config.severities)
     probe_paths = [pair.path_b for pair in test_manifest.pairs]
@@ -629,13 +638,25 @@ def _write_scores(path: Path, manifest: PairManifest, scores: np.ndarray) -> Non
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--verifier-adapter",
+        type=str,
+        default=None,
+        choices=[None, "vgg16"],
+        help="Optional verifier adapter: vgg16 swaps the frozen VGG16 baseline in.",
+    )
+    parser.add_argument(
         "--config",
         type=Path,
         default=PROJECT_ROOT / "configs/exp/roar_v1_test.yaml",
     )
     args = parser.parse_args(argv)
+    if getattr(args, "verifier_adapter", None):
+        os.environ["EARTRUST_ROAR_ADAPTER"] = args.verifier_adapter
     config = ROAREvalConfig.from_yaml(args.config)
-    payload = run_roar_eval(config)
+    payload = run_roar_eval(
+        config,
+        verifier_adapter=os.environ.get("EARTRUST_ROAR_ADAPTER"),
+    )
     print(
         json.dumps(
             {

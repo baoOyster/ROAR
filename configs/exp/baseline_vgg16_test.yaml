@@ -9,9 +9,9 @@ data_root: null
 
 model:
   backbone: vgg16_bn
-  # Set to null and fill repo/file/revision after the Colab upload; or point
-  # checkpoint at a local path for offline runs.
-  checkpoint: data/checkpoints/vgg16_bn_ear.pt
+  # null: download from Hugging Face (repo/file/revision below); or a local
+  # path for offline runs.
+  checkpoint: null
   checkpoint_repo: baoOyster/eartrust-edgeface-s-ear
   checkpoint_file: vgg16_bn_ear.pt
   checkpoint_revision: v1.1-baseline-vgg16
