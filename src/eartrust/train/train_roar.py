@@ -26,7 +26,7 @@ from torch import nn
 from torch.utils.data import DataLoader
 
 from eartrust.data.manifest import load_pair_manifest, load_split_manifest
-from eartrust.data.occlusion import MaskSpec, full_grid
+from eartrust.data.occlusion import MaskSpec, full_grid, telea_prefill
 from eartrust.data.restoration_pairs import RestorationPairDataset
 from eartrust.eval.metrics import compute_metrics
 from eartrust.eval.run_e0 import _resolve_data_root, _resolve_device
@@ -77,6 +77,7 @@ class ROARTrainConfig:
     limit: int | None
     val_limit: int | None
     use_grid: bool
+    prefill: str
     resume: Path | None
 
     @classmethod
@@ -126,6 +127,7 @@ class ROARTrainConfig:
                 limit=_optional_int(training.get("limit")),
                 val_limit=_optional_int(validation.get("val_limit")),
                 use_grid=bool(occlusion.get("use_grid", False)),
+                prefill=str(occlusion.get("prefill", "black")),
                 resume=_resolve_optional(data.get("resume")),
             )
         except KeyError as exc:
@@ -140,6 +142,8 @@ class ROARTrainConfig:
             raise ValueError("input_size must be positive")
         if not 0.0 <= config.loss_identity <= 2.0:
             raise ValueError("loss_identity weight must be in [0, 2]")
+        if config.prefill not in ("black", "telea"):
+            raise ValueError("prefill must be 'black' or 'telea'")
         return config
 
 
@@ -237,6 +241,7 @@ def _val_metrics(
     input_size: int,
     batch_size: int,
     device: torch.device,
+    prefill: str = "black",
 ) -> dict[str, float]:
     from eartrust.data.manifest import resolve_image
     from eartrust.data.occlusion import compose, occlusion_mask
@@ -264,7 +269,10 @@ def _val_metrics(
         for path in chunk_paths:
             image = preprocess_image(resolve_image(data_root, path), size=input_size)
             mask = occlusion_mask(path, spec.occlusion_type, spec.severity, *image.shape[:2])
-            occluded_arrays.append(compose(image, mask, fill_value=0.0))
+            if prefill == "telea":
+                occluded_arrays.append(telea_prefill(image, mask))
+            else:
+                occluded_arrays.append(compose(image, mask, fill_value=0.0))
             clean_arrays.append(image)
         occluded = _embed_from_arrays(pipeline.verifier, occluded_arrays, device)
         clean = _embed_from_arrays(pipeline.verifier, clean_arrays, device)
@@ -405,6 +413,7 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
             image_size=config.input_size,
             limit=config.limit,
             seed=config.seed + epoch,
+            prefill=config.prefill,
         )
         loader = DataLoader(
             dataset,
@@ -471,7 +480,13 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
         }
         if (epoch + 1) % config.val_every == 0 or epoch == config.epochs_stage1 - 1:
             metrics = _val_metrics(
-                pipeline, val_manifest, data_root, config.input_size, config.val_batch_size, device
+                pipeline,
+                val_manifest,
+                data_root,
+                config.input_size,
+                config.val_batch_size,
+                device,
+                prefill=config.prefill,
             )
             record.update({f"val_{key}": value for key, value in metrics.items()})
         history.append(record)
@@ -501,6 +516,7 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
                 image_size=config.input_size,
                 limit=config.limit,
                 seed=config.seed + 1000 + epoch,
+                prefill=config.prefill,
             )
             loader = DataLoader(
                 dataset,

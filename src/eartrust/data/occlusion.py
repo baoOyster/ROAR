@@ -184,6 +184,35 @@ def occlusion_mask(
     return _multi_mask(rng, height, width, area, pieces)
 
 
+def telea_prefill(
+    image: np.ndarray,
+    mask: np.ndarray,
+    radius: int = 3,
+) -> np.ndarray:
+    """Fill occluded pixels with OpenCV Telea inpainting.
+
+    Training-side twin of the E2-Inpaint baseline so the restorer sees the same
+    prefilled input distribution at train and eval time. ``image`` is uint8
+    HxWx3; ``mask`` is float (H, W), 1 = occluded.
+    """
+    import cv2  # deferred: opencv-python is heavy; the core package stays lean.
+
+    if image.ndim != 3 or image.shape[2] != 3:
+        raise ValueError(f"expected HxWx3 image, got shape {image.shape}")
+    if mask.shape != image.shape[:2]:
+        raise ValueError(
+            f"mask shape {mask.shape} does not match image shape {image.shape[:2]}"
+        )
+    occluded = mask > 0.5
+    if not occluded.any():
+        return image.copy()
+    mask_u8 = (occluded * 255).astype(np.uint8)
+    bgr = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+    restored_bgr = cv2.inpaint(bgr, mask_u8, radius, cv2.INPAINT_TELEA)
+    restored = cv2.cvtColor(restored_bgr, cv2.COLOR_BGR2RGB)
+    return np.clip(restored, 0, 255).astype(np.uint8)
+
+
 def compose(
     image: np.ndarray,
     mask: np.ndarray,

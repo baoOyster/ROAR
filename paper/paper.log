@@ -1,4 +1,4 @@
-This is pdfTeX, Version 3.141592653-2.6-1.40.29 (MiKTeX 26.5) (preloaded format=pdflatex 2026.12.13)  14 DEC 2026 11:37
+This is pdfTeX, Version 3.141592653-2.6-1.40.29 (MiKTeX 26.5) (preloaded format=pdflatex 2026.12.13)  18 DEC 2026 16:41
 entering extended mode
  restricted \write18 enabled.
  %&-line parsing enabled.
@@ -322,9 +322,6 @@ les/MiKTeX/fonts/enc/dvips/base/8r.enc}
 
 
 ] [2]
-Underfull \vbox (badness 1735) has occurred while \output is active []
-
-
 
 ** Conference Paper **
 Before submitting the final camera ready copy, remember to:
@@ -343,10 +340,10 @@ L3 programming layer <2026-11-26>
  ***********
  ) 
 Here is how much of TeX's memory you used:
- 4162 strings out of 467231
- 64505 string characters out of 5410949
+ 4163 strings out of 467231
+ 64523 string characters out of 5410949
  502720 words of memory out of 5000000
- 33655 multiletter control sequences out of 15000+600000
+ 33656 multiletter control sequences out of 15000+600000
  659555 words of font info for 96 fonts, out of 8000000 for 9000
  1141 hyphenation exceptions out of 8191
  57i,9n,65p,227b,278s stack positions out of 10000i,1000n,20000p,200000b,200000s
@@ -359,7 +356,7 @@ onts/cm/cmr7.pfb><C:/Program Files/MiKTeX/fonts/type1/public/amsfonts/cm/cmsy10
 ram Files/MiKTeX/fonts/type1/urw/times/utmb8a.pfb><C:/Program Files/MiKTeX/font
 s/type1/urw/times/utmbi8a.pfb><C:/Program Files/MiKTeX/fonts/type1/urw/times/ut
 mr8a.pfb><C:/Program Files/MiKTeX/fonts/type1/urw/times/utmri8a.pfb>
-Output written on paper.pdf (3 pages, 150943 bytes).
+Output written on paper.pdf (3 pages, 154730 bytes).
 PDF statistics:
  68 PDF objects out of 1000 (max. 8388607)
  0 named destinations out of 1000 (max. 500000)

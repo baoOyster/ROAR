@@ -1,0 +1,53 @@
+# ROAR retrain with Telea-prefilled inputs (protocol v1.6, hybrid variant).
+# Same recipe as roar_v1 except the occluded training inputs are Telea-filled
+# before the restorer, matching the eval-time hybrid prefill distribution.
+experiment: roar_v1_telea
+split_manifest: manifests/split_vggface_ear.csv
+val_pairs: manifests/pairs_vggface_ear_val.csv
+test_pairs: manifests/pairs_vggface_ear_test.csv
+data_root: null
+output_dir: results/runs/roar_v1_telea
+
+model:
+  variant: edgeface_s_gamma_05
+  checkpoint: null
+  checkpoint_repo: baoOyster/eartrust-edgeface-s-ear
+  checkpoint_file: edgeface_s_gamma_05_ear.pt
+  checkpoint_revision: v1.0-ear
+  input_size: 112
+
+training:
+  batch_size: 64
+  device: auto
+  epochs_stage1: 8
+  epochs_stage2: 4
+  lr_stage1: 0.0002
+  lr_stage2: 0.0002
+  weight_decay: 0.0001
+  num_workers: 4
+  amp: true
+  seed: 123
+  limit: null
+
+losses:
+  adversarial: false      # ROAR-L
+  visible: 1.0
+  identity: 0.5
+  mask: 0.5
+  severity: 0.1
+  adversarial_weight: 0.01
+
+arcface:
+  margin: 0.30
+  scale: 30.0
+
+occlusion:
+  use_grid: true
+  prefill: telea
+
+validation:
+  every: 1
+  batch_size: 64
+  val_limit: null
+
+resume: null

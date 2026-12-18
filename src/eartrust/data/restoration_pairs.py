@@ -11,7 +11,7 @@ from PIL import Image
 from torch.utils.data import Dataset
 
 from .manifest import SplitManifest, resolve_image
-from .occlusion import MaskSpec, compose, occlusion_mask
+from .occlusion import MaskSpec, compose, occlusion_mask, telea_prefill
 from .transforms import load_rgb, pad_to_square
 
 ImageTransform = Callable[[Image.Image], Image.Image]
@@ -35,6 +35,7 @@ class RestorationPairDataset(Dataset[tuple[torch.Tensor, torch.Tensor, torch.Ten
         transform: ImageTransform | None = None,
         limit: int | None = None,
         seed: int = 123,
+        prefill: str = "black",
     ) -> None:
         if image_size <= 0:
             raise ValueError("image_size must be positive")
@@ -54,6 +55,9 @@ class RestorationPairDataset(Dataset[tuple[torch.Tensor, torch.Tensor, torch.Ten
         self.spec = spec
         self.image_size = image_size
         self.transform = transform
+        if prefill not in ("black", "telea"):
+            raise ValueError("prefill must be 'black' or 'telea'")
+        self.prefill = prefill
 
     def __len__(self) -> int:
         return len(self.entries)
@@ -79,7 +83,10 @@ class RestorationPairDataset(Dataset[tuple[torch.Tensor, torch.Tensor, torch.Ten
             height,
             width,
         )
-        occluded = compose(image, mask, fill_value=0.0)
+        if self.prefill == "telea":
+            occluded = telea_prefill(image, mask)
+        else:
+            occluded = compose(image, mask, fill_value=0.0)
         return (
             torch.from_numpy(occluded).permute(2, 0, 1).float().div_(255.0),
             torch.from_numpy(image).permute(2, 0, 1).float().div_(255.0),
