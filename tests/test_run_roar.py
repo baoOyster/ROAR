@@ -113,6 +113,7 @@ def test_roar_eval_runs_end_to_end(tmp_path: Path) -> None:
         run_dir=tmp_path / "run",
         table_path=tmp_path / "table.csv",
         mask_bank=None,
+        prefill="black",
         types=("rect",),
         severities=(0.3,),
         roar_checkpoint=checkpoint_path,

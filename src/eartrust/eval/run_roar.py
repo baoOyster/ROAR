@@ -65,6 +65,7 @@ class ROAREvalConfig:
     run_dir: Path
     table_path: Path
     mask_bank: Path | None
+    prefill: str
     types: tuple[str, ...]
     severities: tuple[float, ...]
     roar_checkpoint: Path | None
@@ -103,6 +104,7 @@ class ROAREvalConfig:
                 run_dir=_resolve(output["run_dir"]),
                 table_path=_resolve(output["table"]),
                 mask_bank=_resolve_optional(output.get("mask_bank")),
+                prefill=str(data.get("prefill", "black")),
                 types=tuple(str(item) for item in occlusion.get("types", ["rect", "blob", "band", "multi"])),
                 severities=tuple(float(item) for item in occlusion.get("severities", [0.1, 0.3, 0.5])),
                 roar_checkpoint=_resolve_optional(roar.get("checkpoint")),
@@ -206,6 +208,7 @@ def _restore_probes(
     input_size: int,
     batch_size: int,
     device: torch.device,
+    prefill: str = "black",
 ) -> dict[str, torch.Tensor]:
     """Embed restored probes for every (spec, path); keys 'spec.label|path'."""
     embeddings: dict[str, torch.Tensor] = {}
@@ -226,7 +229,15 @@ def _restore_probes(
                 image.shape[1],
                 save=False,
             )
-            arrays.append(compose(image, mask, fill_value=0.0))
+            if prefill == "black":
+                composed = compose(image, mask, fill_value=0.0)
+            elif prefill == "telea":
+                from eartrust.eval.run_inpaint import inpaint_image
+
+                composed = inpaint_image(image, mask, "telea", radius=3)
+            else:
+                raise ValueError(f"unknown prefill {prefill!r}; expected black or telea")
+            arrays.append(composed)
         tensor = torch.from_numpy(np.stack(arrays)).permute(0, 3, 1, 2)
         tensor = tensor.to(device=device, dtype=torch.float32).div_(255.0)
         restored = pipeline.restore(tensor).restored
@@ -415,6 +426,7 @@ def run_roar_eval(
         config.input_size,
         config.batch_size,
         device,
+        prefill=config.prefill,
     )
 
     variants = _fused_scores(
