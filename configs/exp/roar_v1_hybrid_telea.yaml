@@ -23,7 +23,6 @@ roar:
   checkpoint: null
   repo: baoOyster/eartrust-edgeface-s-ear
   file: roar_v1_telea.pt
-  # Pin to v1.1-roar-telea after the retrained pipeline is uploaded/tagged.
   revision: main
 
 occlusion:
