@@ -1,0 +1,53 @@
+# Template for a teammate's new experiment. Copy this file, rename it
+# (configs/exp/<your-method>.yaml), and keep the verifier/occlusion/metrics
+# blocks EXACTLY as they are — only the method-specific fields and output
+# paths change. See docs/team_experiment_guideline.md for the full contract.
+experiment: teammate_method_v1
+split_manifest: manifests/split_vggface_ear.csv
+val_pairs: manifests/pairs_vggface_ear_val.csv
+test_pairs: manifests/pairs_vggface_ear_test.csv
+data_root: null
+
+# Only change this block if your method replaces the prefilled probe before
+# restoration; otherwise keep it identical to the ROAR eval you compare with.
+prefill: null
+
+model:
+  variant: edgeface_s_gamma_05
+  input_size: 112
+  batch_size: 32
+  device: auto
+
+# DO NOT CHANGE: frozen verifier, tag-pinned.
+verifier:
+  repo: baoOyster/eartrust-edgeface-s-ear
+  file: edgeface_s_gamma_05_ear.pt
+  revision: v1.0-ear
+
+# Method-specific block: describe YOUR pipeline here (checkpoint source,
+# training recipe reference, preprocessing). Keep the three keys below even
+# if your method has no trainable checkpoint.
+method:
+  name: <short-name>
+  checkpoint: null          # path or HF repo/file/revision if applicable
+  repo: null
+  file: null
+  revision: null
+  train_hours: null         # fair-comparison metadata
+  gpu_type: null
+
+# DO NOT CHANGE: frozen occlusion cells from the shared mask bank.
+occlusion:
+  types: [rect, blob, band, multi]
+  severities: [0.1, 0.3, 0.5]
+
+# DO NOT CHANGE: metrics protocol (bootstrap seed, FAR targets).
+metrics:
+  far_targets: [0.01, 0.001]
+  bootstrap_samples: 1000
+  seed: 42
+
+output:
+  run_dir: results/runs/teammate_method_v1
+  table: results/tables/teammate_method_v1.csv
+  mask_bank: data/interim/occlusion_masks

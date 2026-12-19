@@ -165,6 +165,16 @@ shared environment. Use a dedicated environment for export if needed.
 TFLite conversion route. On the Pi, `make install-edge` installs only ONNX
 Runtime. For a venv, activate it first and use the same optional targets.
 
+## Adding a teammate experiment
+
+See [`docs/team_experiment_guideline.md`](docs/team_experiment_guideline.md)
+for the non-negotiable contract (frozen verifier tag, shared mask bank, metrics
+seed, output schema) and copy
+[`configs/exp/teammate_template.yaml`](configs/exp/teammate_template.yaml) as
+the starting config. Only the Pi 4B benchmark (E5) runs on the Pi; every other
+experiment is evaluated locally and merged into the paper tables by the
+benchmark owner.
+
 ## Fine-tuning the ear verifier
 
 See [`docs/finetune_edgeface_ear.md`](docs/finetune_edgeface_ear.md) for the

@@ -1,0 +1,8 @@
+# E3/E4 recomputation from stored ROAR pair scores.
+# No model inference: thresholds frozen on validation, applied to test once.
+run_dir: results/runs/roar_v1_hybrid_telea
+scores_prefix: roar_v1_hybrid_telea
+val_alpha_grid: [0.0, 0.25, 0.5, 0.75, 1.0]
+gate_tau_grid: [0.0, 10.0, 30.0]
+bootstrap_samples: 1000
+seed: 42
