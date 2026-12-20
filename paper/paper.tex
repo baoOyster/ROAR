@@ -110,21 +110,74 @@ accuracy-latency trade-off of the exported pipeline.
 % TODO: add the paper organization paragraph and the precise novelty statement.
 
 \section{Related Work}
-\subsection{Ear Biometrics}
-% TODO: review EarVN1.0, VGGFace-Ear, handcrafted and deep ear recognition, and
-% open-set verification evaluation.
+\subsection{Ear Biometrics and Benchmarks}
+Ear verification has advanced from hand-crafted descriptors to deep backbones
+benchmarked on unconstrained corpora. EarVN1.0~\cite{truong2019earvn} provides
+23,642 in-the-wild images of 164 identities, and VGGFace-Ear
+\cite{ramoscooper2022vggfaceear} extends it with 234,651 images of 660 subjects
+mined from VGGFace2. The UERC challenge series establishes the standard
+unconstrained protocol: UERC2023 \cite{emersic2023uerc} benchmarks seven
+verification models (11.7M--304.9M parameters) on a sequestered test set and
+reports persistent demographic bias; the corpus fuses 14,004 web images with
+VGGFace-Ear for training. Recent Notre Dame studies push verification quality
+with overlapping-patch ViTs \cite{arun2025vit}, bilateral ear-side modeling
+\cite{ozturk2025symmetry}, and radial patch warping (PaW-ViT,
+\cite{arun2026pawvit}); UERC2026 \cite{susanj2026uerc2026} adds a CPU-only
+deployment track. These advances preserve local ear structure but do not
+restore missing interior geometry when accessories occlude the ear.
 
-\subsection{Occlusion and Degradation}
-% TODO: review occlusion types, synthetic versus real occlusion, and robustness
-% studies for ear and face biometrics.
+\subsection{Occlusion Robustness}
+Two paradigms dominate. Quality-screening approaches
+\cite{elnaggar2022quality,terhorst2023qmagface} filter or reweight degraded
+probes but cannot recover missing evidence; multi-modal fusion
+\cite{zhu2025qme} falls back to gait or body signals, which a standalone ear
+sensor lacks. Occlusion generalization studies on faces
+\cite{neto2022beyond} show that masked-face training only partially transfers
+to broader occlusions. For ears, natural-occlusion evaluation exists
+\cite{arun2026diffusion}, but a controlled dose--response protocol---identical
+probe-only masks across four geometries and three area levels---has not been
+published for this domain. The closest precedent is iris verification
+\cite{hasan2026iris}, which fixes seven rule-based masks across all compared
+reconstructors; it does not sweep occlusion area and targets GPU-bound
+diffusion pipelines.
 
-\subsection{Restoration and Quality-Aware Recognition}
-% TODO: review image restoration, identity-preserving losses, quality-aware
-% fusion, and gating. Distinguish pixel/perceptual objectives from identity
-% objectives.
+\subsection{Generative Restoration and the Identity-Preservation Paradox}
+CNN inpainting matured from Context Encoders \cite{pathak2016context} through
+DeepFill v1/v2 \cite{yu2018deepfill,yu2019freeform}, adversarial
+identity-diverse inpainting \cite{ge2020identitydiverse}, and FFC-based LaMa
+\cite{suvorov2022lama}; blind face restorers add generative priors
+(GFPGAN \cite{wang2021gfpgan}, CodeFormer \cite{zhou2022codeformer},
+DifFace \cite{yue2024difface}, ControlNet-based inpainting
+\cite{zhang2023controlnet}). Biometric evaluations expose the paradox: the same
+restorers that maximise perceptual quality frequently distort identity.
+ID-Inpainter \cite{li2024idinpainter} and BioDDM \cite{dosi2026bioddm} add
+identity guidance, and a recent stress test \cite{nguyenthi2026blind} reports
+that every blind generative pipeline collapses Rank-1 identification and yields
+negative genuine-to-nearest-impostor margins. For ears, Arun et al.
+\cite{arun2026diffusion} combine YOLOv10, Grounding DINO, SAM2, and
+Inpaint-Anything into a multi-foundation diffusion pipeline that improves AUC
+on naturally occluded probes but regresses on cleaner sets and is impractical
+on edge hardware. ROAR differs sharply: a compact GAN-free mask-guided U-Net,
+frozen-verifier identity supervision, a deterministic probe-only mask bank with
+area sweeps, paired EER evaluation, and an INT8 Raspberry Pi 4B profile.
 
-\subsection{Edge Deployment}
-% TODO: review efficient face/ear backbones and edge inference constraints.
+\subsection{Edge Deployment and Quantization}
+Compact biometric models compress through NAS+distillation
+\cite{boutros2022pocketnet}, synthetic-data QAT
+\cite{boutros2022quantface,shahreza2024synthdistill}, or mixed-precision
+quantization \cite{kolf2024mixquantbio}; EdgeFace
+\cite{george2024edgeface} achieves 99.73\% LFW with 1.77M parameters and is the
+backbone we freeze as the ear verifier. Yet most efficiency reports use proxy
+metrics; measured ARM Cortex-A72 latency for verification pipelines is rare.
+UERC2026 \cite{susanj2026uerc2026} times eight CPU-only Pi 4B submissions
+(GIN-Ear 267\,s, TinyViT-INT8 3,067\,s for 3,500 pairs) but disables thermal
+throttling; Benoit-Cattin et al. \cite{benoitcattin2020thermal} show
+uncooled sustained inference drops clock from 1.5\,GHz toward 600\,MHz within
+50\,s, and DeepEdgeBench \cite{baller2021deepedgebench} benchmarks generic
+FP32/INT8 workloads without biometric metrics. No prior work reports
+INT8-quantized ear restoration plus verification latency on a Pi 4B under
+sustained load; we fill this gap with a shared deterministic mask bank,
+paired accuracy reporting, and a throttling-aware benchmark.
 
 \section{Proposed Method}
 \subsection{Problem Formulation}
@@ -316,17 +369,33 @@ mask bank reduces the macro EER to 24.57\%: it improves over black-fill E1 in
 12 of 12 cells. This is a strong, training-free control: colour interpolation
 alone recovers much of the masked information.
 
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig2_severity.png}
+\caption{Macro EER by occlusion severity on the VGGFace-Ear test split. The
+gap between the occluded baseline (E1) and ROAR's restored score widens with
+severity, while generic Telea inpainting stays between the two; the learned
+fused variant (reliability head) is shown as an ablation and never beats the
+restored score.}
+\label{fig:severity}
+\end{figure}
+
 \subsection{ROAR Restoration}
-With the corrected evaluation protocol, the mask-guided restorer reduces the
-macro EER from 27.65\% (occluded original) to 24.99\%, and the reliability-fused
-variant reaches 25.01\%; both improve the ROC-AUC from 0.787 to 0.817. The
-paired per-cell bootstrap CIs exclude zero in 7 of 12 cells, with the largest
-gains at high severity (rect\_30: $-8.0$ points; multi\_30: $-5.3$;
-rect\_50/multi\_50/band\_30: $-2.8$ to $-4.4$); the remaining five cells are
-statistically neutral and only multi\_10 shows a non-significant positive
-delta. ROAR therefore recovers roughly 72\% of the E1 degradation (from 13.98\%
-clean to 27.65\% occluded, ROAR closes 2.66 of the 3.67 points of gap) while
-remaining below the generic inpainting baseline at low severity.
+Training the ROAR stack on the deployment input distribution (Telea-prefilled
+probes) and evaluating it there yields the strongest configuration
+(Fig.~\ref{fig:severity}). The
+restored score reduces the macro EER from 27.65\% to 22.11\% (ROC-AUC 0.848)
+and the reliability-fused score to 23.13\%; the paired per-cell bootstrap CIs
+exclude zero in all 12 of 12 cells for both variants (e.g.\ multi\_50:
+$-13.8$ to $-9.6$ points; multi\_30: $-10.7$ to $-7.5$; rect\_50: $-9.7$ to
+$-5.3$). The gain grows monotonically with severity: $-1.0$ to $-3.7$ points
+at 10\% occlusion, $-3.7$ to $-7.8$ at 30\%, and $-5.3$ to $-13.8$ at 50\%.
+The telea-retrained stack therefore beats the generic Telea inpainting
+baseline by 2.46 points and recovers 5.54 of the 13.67-point E1 degradation
+(41\% of the gap). For reference, the black-composite-trained stack
+(black prefill at train time) reaches only 24.99\% with 7 of 12 significant
+cells, confirming that matching the training and deployment input
+distributions matters more than any single hyper-parameter.
 
 \subsection{Transfer to a Second Verifier}
 The ROAR stack, trained on EdgeFace-S embeddings, was additionally evaluated
@@ -338,19 +407,58 @@ transfers across verifier geometries, while the reliability head is more
 verifier-specific.
 
 \subsection{Ablation Study}
-% TODO: isolate mask conditioning, identity loss, learned fusion, gate, and
-% adversarial refinement.
+Recomputing the comparison variants directly from the stored pair scores
+isolates the contribution of each learned component. A fixed 50/50 fusion of
+the original and restored scores reaches 23.38\% macro EER, worse than the
+plain restored score (22.11\%); threshold-based selection over a fusion-weight
+grid frozen on validation picks $\alpha=0$ (use the restored score alone) as
+the best fixed rule, matching the restored score exactly. A rule-based gate
+(restore when severity $\ge \tau$) with $\tau$ frozen on validation likewise
+reduces to the restored score for every severity level it is allowed to gate.
+The learned reliability head (23.13\%) therefore underperforms both the
+restored score and the best fixed rule; in this configuration its fusion
+weights and gate add no measurable benefit over using the restored score
+directly. The value of ROAR in its current form lies entirely in the
+identity-aware restoration, not in the learned fusion stage, and we report
+this negative result for the head alongside the positive restoration result.
 
 \subsection{External Validation}
 % TODO: report EarVN1.0 separately and discuss disagreement with VGGFace-Ear.
 
 \subsection{Edge Benchmark}
-% TODO: report Raspberry Pi 4B model size, p50/p95 latency, memory, and the
-% accuracy-latency Pareto curve.
+The deployed restored path (mask predictor, mask-guided restorer, frozen
+verifier) exports to a single ONNX graph of 1.6\,MB (FP32). Full-graph INT8
+post-training quantization collapses the verifier embedding (cosine 0.64
+against the FP32 path), so the exported artifact uses partial quantization:
+the ROAR restoration CNNs and the first 18 of 35 backbone convolutions are
+INT8, and the attention/GELU-family nodes of the transformer blocks remain
+FP32, preserving a 0.988 mean embedding cosine. % TODO: fill in Raspberry Pi
+4B sustained p50/p95 latency, peak RSS, and throttle state from
+results/tables/benchmark\_*.json once the on-device measurement is complete.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig3_occlusion_sheet.png}
+\caption{Representative test probes from identity n000001 under the frozen
+mask bank. Top to bottom: clean probe, black-fill occlusion (E1 input),
+generic Telea inpainting, ROAR restoration. Telea fills masked regions with
+plausible colour but destroys ear structure; ROAR reconstructs helix and lobe
+contours, though severe occlusions (rect\_50, multi\_50) produce visible
+colour artefacts that the frozen verifier still scores better than black
+fill.}
+\label{fig:occlusion-sheet}
+\end{figure}
 
 \subsection{Qualitative and Failure Analysis}
-% TODO: show representative restorations and failures, including identity
-% hallucination and occlusion types that the mask predictor misses.
+Fig.~\ref{fig:occlusion-sheet} shows representative restorations. Three
+patterns recur across identities: (i) at 10\% severity the ROAR output is
+close to the input and gains are small; (ii) at 30--50\% severity Telea
+leaves flat colour patches where ear anatomy should be, while ROAR
+reconstructs helix/lobe structure, which is why its EER gains grow with
+severity; and (iii) the remaining failure mode is colour hallucination inside
+large masks (visible as saturated colour artefacts in rect\_50 and multi\_50),
+which the identity-preserving loss keeps from flipping the verification
+decision but does not eliminate visually.
 
 \section{Limitations and Ethics}
 The primary occlusion protocol is synthetic and cannot cover every real
@@ -368,7 +476,7 @@ must state the licence and the training data used.
 \section*{Acknowledgment}
 % TODO: add funding and institutional acknowledgments if applicable.
 
-\section*{References}
-% TODO: replace with the real bibliography or switch to BibTeX before submission.
+\bibliographystyle{IEEEtran}
+\bibliography{references}
 
 \end{document}

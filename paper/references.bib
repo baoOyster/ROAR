@@ -1,0 +1,333 @@
+% Group A — occlusion/degradation robustness in biometrics (Gemini matrix, verified)
+@article{truong2019earvn,
+  author  = {Hoang Vinh Truong and Thao Vo and Hoai Bac Le and Van Khanh Tran and Quoc Huy Nguyen and Tien Dung Nguyen and Thanh HoangNguyen and Tat Jen Cham and Tien Do and Thanh Duc Ngo and Minh N. Do and Duy Duong and Vinh Truong Hoang},
+  title   = {{EarVN1.0}: {A} new large-scale ear images dataset in the wild},
+  journal = {Data in Brief},
+  volume  = {27},
+  pages   = {104630},
+  year    = {2019},
+  doi     = {10.1016/j.dib.2019.104630},
+  note    = {23,642 in-the-wild ear images, 164 identities}
+}
+
+@article{ramoscooper2022vggfaceear,
+  author  = {Solange Ramos-Cooper and Erick Gomez-Nieto and Guillermo Camara-Ch{\'a}vez},
+  title   = {{VGGFace-Ear}: {A}n {E}xtended {D}ataset for {U}nconstrained {E}ar {R}ecognition},
+  journal = {Sensors},
+  volume  = {22},
+  number  = {5},
+  pages   = {1752},
+  year    = {2022},
+  doi     = {10.3390/s22051752},
+  note    = {234,651 images of 660 subjects mined from VGGFace2}
+}
+
+@article{arun2025vit,
+  author  = {Deeksha Arun and Kagan Ozturk and Kevin W. Bowyer and Patrick Flynn},
+  title   = {Improved {E}ar {V}erification with {V}ision {T}ransformers and {O}verlapping {P}atches},
+  journal = {arXiv preprint arXiv:2503.23275},
+  year    = {2025},
+  note    = {arXiv-only; ViT-T/S/B/L with overlapping patch tokenization beats non-overlapping in 44/48 configurations}
+}
+
+@article{arun2026pawvit,
+  author  = {Deeksha Arun and Kevin W. Bowyer and Patrick Flynn},
+  title   = {{PaW-ViT}: {A} {P}atch-based {W}arping {V}ision {T}ransformer for {R}obust {E}ar {V}erification},
+  journal = {Proc. IEEE Int. Conf. Automatic Face and Gesture Recognition (FG)},
+  year    = {2026},
+  doi     = {10.1109/FG67764.2026.11556519},
+  note    = {CORE B; arXiv:2601.19771; convex-hull contour partition into 16 radial triangles, background-free 4x4 canonical patch grid}
+}
+
+@article{arun2026diffusion,
+  author  = {Deeksha Arun and Kevin W. Bowyer and Patrick Flynn},
+  title   = {Diffusion for {D}e-{O}cclusion: {A}ccessory-{A}ware {D}iffusion {I}npainting for {R}obust {E}ar {B}iometric {R}ecognition},
+  journal = {arXiv preprint arXiv:2601.19795},
+  year    = {2026},
+  note    = {arXiv-only; YOLOv10 + Grounding DINO + SAM2 + Inpaint-Anything; improves 11/12 ViT configs on EarVN1.0, regresses on WPUT}
+}
+
+@article{ozturk2025symmetry,
+  author  = {Kagan Ozturk and Deeksha Arun and Kevin W. Bowyer and Patrick Flynn},
+  title   = {How {D}oes {B}ilateral {E}ar {S}ymmetry {A}ffect {D}eep {E}ar {F}eatures?},
+  journal = {Proc. IEEE Int. Joint Conf. Biometrics (IJCB)},
+  year    = {2025},
+  note    = {arXiv:2508.04614; automated left/right ear-side classification and cross-dataset analysis}
+}
+
+@inproceedings{emersic2023uerc,
+  author    = {{\v Z}iga Emer{\v s}i{\v c} and Tetsushi Ohki and Muku Akasaka and Takahiko Arakawa and Soshi Maeda and others},
+  title     = {The {U}nconstrained {E}ar {R}ecognition {C}hallenge 2023: {M}aximizing {P}erformance and {M}inimizing {B}ias},
+  booktitle = {Proc. IEEE Int. Joint Conf. Biometrics (IJCB)},
+  year      = {2023},
+  doi       = {10.1109/IJCB57857.2023.10449062},
+  note      = {CORE B; UERC2023 corpus combines 14{,}004 web images with 234{,}651 VGGFace-Ear images}
+}
+
+@article{elnaggar2022quality,
+  author  = {Susan El-Naggar and Thirimachos Bourlai},
+  title   = {Image {Q}uality {A}ssessment for {E}ffective {E}ar {R}ecognition},
+  journal = {IEEE Access},
+  volume  = {10},
+  year    = {2022},
+  doi     = {10.1109/ACCESS.2022.3206024},
+  note    = {SCIE Q2; quality-screening classifier (good/bad ear image)}
+}
+
+@article{din2020unmasking,
+  author  = {Nizam Ud Din and Kamran Javed and Seho Bae and Juneho Yi},
+  title   = {A {N}ovel {GAN}-Based {N}etwork for {U}nmasking of {M}asked {F}ace},
+  journal = {IEEE Access},
+  volume  = {8},
+  year    = {2020},
+  doi     = {10.1109/ACCESS.2020.2977386},
+  note    = {SCIE Q2; mask segmentation + dual-discriminator GAN, no biometric identity supervision}
+}
+
+@article{neto2022beyond,
+  author  = {Pedro C. Neto and Jo{\~a}o Ribeiro Pinto and Fadi Boutros and Naser Damer and Ana Filipa Sequeira and Jaime S. Cardoso},
+  title   = {Beyond {M}asks: {O}n the {G}eneralization of {M}asked {F}ace {R}ecognition {M}odels to {O}ccluded {F}ace {R}ecognition},
+  journal = {IEEE Access},
+  volume  = {10},
+  year    = {2022},
+  doi     = {10.1109/ACCESS.2022.3199014},
+  note    = {SCIE Q2; LFW/MFR2/AgeDB-30/CFP-FP occlusion generalization study}
+}
+
+@inproceedings{terhorst2023qmagface,
+  author    = {Philipp Terh{\"o}rst and Marco Ihlefeld and Marco Huber and Naser Damer and Florian Kirchbuchner and Kiran Raja and Arjan Kuijper and Karl-Rudolf Bohnert},
+  title     = {{QM}ag{F}ace: {S}imple and {A}ccurate {Q}uality-{A}ware {F}ace {R}ecognition},
+  booktitle = {Proc. IEEE/CVF Winter Conf. Applications of Computer Vision (WACV)},
+  year      = {2023},
+  doi       = {10.1109/WACV56688.2023.00348},
+  note      = {arXiv:2111.13475; post-hoc quality-aware score adjustment}
+}
+
+@article{zhu2025qme,
+  author  = {Jie Zhu and Yiyang Su and Minchul Kim and Anil Jain and Xiaoming Liu},
+  title   = {A {Q}uality-{G}uided {M}ixture of {S}core-{F}usion {E}xperts {F}ramework for {H}uman {R}ecognition},
+  journal = {Proc. IEEE/CVF Int. Conf. Computer Vision (ICCV)},
+  year    = {2025},
+  note    = {arXiv:2508.00053, pp. 5448--5457; unsupervised rank-trained quality estimator, multi-modal fallback}
+}
+
+% Group B — identity-aware inpainting/restoration
+@inproceedings{pathak2016context,
+  author    = {Deepak Pathak and Philipp Kr{\"a}henb{\"u}hl and Jeff Donahue and Trevor Darrell and Alexei A. Efros},
+  title     = {Context {E}ncoders: {F}eature {L}earning by {I}npainting},
+  booktitle = {Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR)},
+  year      = {2016},
+  doi       = {10.1109/CVPR.2016.278},
+  note      = {foundational CNN inpainting baseline; pixel L2 + adversarial}
+}
+
+@inproceedings{yu2018deepfill,
+  author    = {Jiahui Yu and Zhe Lin and Jimei Yang and Xiaohui Shen and Xin Lu and Thomas S. Huang},
+  title     = {Generative {I}mage {I}npainting with {C}ontextual {A}ttention},
+  booktitle = {Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR)},
+  year      = {2018},
+  doi       = {10.1109/CVPR.2018.00577},
+  note      = {DeepFill v1; two-stage coarse-to-fine WGAN-GP}
+}
+
+@inproceedings{yu2019freeform,
+  author    = {Jiahui Yu and Zhe Lin and Jimei Yang and Xiaohui Shen and Xin Lu and Thomas S. Huang},
+  title     = {Free-{F}orm {I}mage {I}npainting with {G}ated {C}onvolution},
+  booktitle = {Proc. IEEE/CVF Int. Conf. Computer Vision (ICCV)},
+  year      = {2019},
+  doi       = {10.1109/ICCV.2019.00457},
+  note      = {DeepFill v2; learnable per-channel gating, SN-PatchGAN}
+}
+
+@article{ge2020identitydiverse,
+  author  = {S. Ge and C. Li and S. Zhao and D. Zeng},
+  title   = {Occluded {F}ace {R}ecognition in the {W}ild by {I}dentity-{D}iversity {I}npainting},
+  journal = {IEEE Trans. Circuits Syst. Video Technol.},
+  year    = {2020},
+  doi     = {10.1109/TCSVT.2020.2967754},
+  note    = {SCI Q1; IDGAN inpainter + pretrained recognizer}
+}
+
+@inproceedings{wang2021gfpgan,
+  author    = {Xintao Wang and Yu Li and Honglun Zhang and Ying Shan},
+  title     = {Towards {R}eal-{W}orld {B}lind {F}ace {R}estoration with {G}enerative {F}acial {P}rior},
+  booktitle = {Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR)},
+  year      = {2021},
+  doi       = {10.1109/CVPR46437.2021.00905},
+  note      = {arXiv:2101.04061; StyleGAN2 prior + ArcFace identity loss (CS-SFT)}
+}
+
+@inproceedings{lugmayr2022repaint,
+  author    = {Andreas Lugmayr and Martin Danelljan and Andr{\'e}s Romero and Fisher Yu and Radu Timofte and Luc Van Gool},
+  title     = {{RePaint}: {I}npainting using {D}enoising {D}iffusion {P}robabilistic {M}odels},
+  booktitle = {Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR)},
+  year      = {2022},
+  doi       = {10.1109/CVPR52688.2022.01117},
+  note      = {arXiv:2201.09865; iterative resampling diffusion inpainting}
+}
+
+@inproceedings{saharia2022palette,
+  author    = {Chitwan Saharia and William Chan and Huiwen Chang and Chris A. Lee and Jonathan Ho and Tim Salimans and David J. Fleet and Mohammad Norouzi},
+  title     = {Palette: {I}mage-to-{I}mage {D}iffusion {M}odels},
+  booktitle = {ACM SIGGRAPH},
+  year      = {2022},
+  doi       = {10.1145/3528233.3530757},
+  note      = {arXiv:2111.05826; conditional pixel-space diffusion}
+}
+
+@inproceedings{suvorov2022lama,
+  author    = {Roman Suvorov and Elizaveta Logacheva and Anton Mashikhin and Anastasia Remizova and Arsenii Ashukha and Aleksei Silvestrov and Naejin Kong and Harshith Goka and Kiwoong Park and Victor Lempitsky},
+  title     = {Resolution-{R}obust {L}arge {M}ask {I}npainting with {F}ourier {C}onvolutions},
+  booktitle = {Proc. IEEE/CVF Winter Conf. Applications of Computer Vision (WACV)},
+  year      = {2022},
+  doi       = {10.1109/WACV51458.2022.00323},
+  note      = {arXiv:2109.07161; LaMa FFC inpainting}
+}
+
+@inproceedings{zhou2022codeformer,
+  author    = {Shangchen Zhou and Kelvin Chan and Chongyi Li and Chen Change Loy},
+  title     = {Towards {R}obust {B}lind {F}ace {R}estoration with {C}odebook {L}ookup {T}ransformer},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2022},
+  doi       = {10.52202/068431-2218},
+  note      = {arXiv:2206.11253; VQGAN codebook + fidelity weight}
+}
+
+@inproceedings{zhang2023controlnet,
+  author    = {Lvmin Zhang and Anyi Rao and Maneesh Agrawala},
+  title     = {Adding {C}onditional {C}ontrol to {T}ext-to-{I}mage {D}iffusion {M}odels},
+  booktitle = {Proc. IEEE/CVF Int. Conf. Computer Vision (ICCV)},
+  year      = {2023},
+  doi       = {10.1109/ICCV51070.2023.00355},
+  note      = {arXiv:2302.05543; ControlNet, basis for ControlNet-Inpainting}
+}
+
+@article{li2024idinpainter,
+  author  = {Honglei Li and Yifan Zhang and others},
+  title   = {Recovery-{B}ased {O}ccluded {F}ace {R}ecognition by {I}dentity-{G}uided {I}npainting},
+  journal = {Sensors},
+  volume  = {24},
+  number  = {2},
+  pages   = {394},
+  year    = {2024},
+  doi     = {10.3390/s24020394},
+  note    = {SCIE Q2 (JCR)/SJR Q1; ID-Inpainter identity-guided occluded face inpainting}
+}
+
+@article{yue2024difface,
+  author  = {Zongsheng Yue and Chen Change Loy},
+  title   = {{DifFace}: {B}lind {F}ace {R}estoration with {D}iffused {E}rror {C}ontraction},
+  journal = {IEEE Trans. Pattern Anal. Mach. Intell.},
+  year    = {2024},
+  doi     = {10.1109/TPAMI.2024.3432651},
+  note    = {SCI Q1; intermediate diffusion state, reverse DDPM}
+}
+
+@inproceedings{selvaraju2025ofer,
+  author    = {Pratheba Selvaraju and Victoria Fern{\'e}ndez Abrevaya and Timo Bolkart and Rick Akkerman and Tianyu Ding and others},
+  title     = {{OFER}: {O}ccluded {F}ace {E}xpression {R}econstruction},
+  booktitle = {Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR)},
+  year      = {2025},
+  note      = {arXiv:2410.21629, pp. 26985--26995; ArcFace-conditioned conditional DDPM (IdGen, 3D FLAME params)}
+}
+
+@inproceedings{dosi2026bioddm,
+  author    = {Muskan Dosi and Sirin Changulani and Sonam Sikarwar and Arpita Deshmukh and others},
+  title     = {From {P}ixels to {I}dentity: {B}iometric {S}ubspace {G}uidance for {D}iffusion {B}ased {F}ace {C}ompletion},
+  booktitle = {Proc. IEEE/CVF CVPR Workshops (AIMS)},
+  year      = {2026},
+  note      = {CVF open access pp. 8644--8653; BioDDM training-free biometric guidance}
+}
+
+@article{nguyenthi2026blind,
+  author  = {Yen Nguyen Thi and Huyen Dao Thi},
+  title   = {Comparing {B}lind {R}estoration and {I}mage-to-{V}ideo {G}eneration for {S}tress-{T}esting {B}iometric {I}dentity {V}erification under {F}ace {D}egradation},
+  journal = {arXiv preprint arXiv:2612.26883},
+  year    = {2026},
+  note    = {arXiv-only; GAN/diffusion/codebook/i2v blind restorers on LFW — all pipelines collapse Rank-1}
+}
+
+@inproceedings{hasan2026iris,
+  author    = {Kamrul Hasan and Myl{\`e}ne C. Q. Farias and Oleg V. Komogortsev},
+  title     = {Towards {R}obust {I}ris {R}ecognition {T}hrough {O}cclusion {I}dentification and {C}onditional {D}iffusion-{B}ased {R}econstruction},
+  booktitle = {Proc. IEEE Int. Joint Conf. Biometrics (IJCB)},
+  year      = {2026},
+  note      = {arXiv:2607.21545; closest biometric precedent for shared deterministic synthetic occlusion masks across compared reconstructors (iris domain)}
+}
+
+% Group C — edge inference / quantization / thermal
+@article{benoitcattin2020thermal,
+  author  = {Th{\'e}o Benoit-Cattin and D. Velasco-Montero and J. Fern{\'a}ndez-Berni},
+  title   = {Impact of {T}hermal {T}hrottling on {L}ong-{T}erm {V}isual {I}nference in a {CPU}-{B}ased {E}dge {D}evice},
+  journal = {Electronics},
+  volume  = {9},
+  number  = {12},
+  pages   = {2106},
+  year    = {2020},
+  doi     = {10.3390/electronics9122106},
+  note    = {SCIE Q2; Raspberry Pi 4B sustained-load DVFS benchmarking methodology}
+}
+
+@inproceedings{baller2021deepedgebench,
+  author    = {Stephan Patrick Baller and Anshul Jindal and Mohak Chadha and Michael Gerndt},
+  title     = {{DeepEdgeBench}: {B}enchmarking {D}eep {N}eural {N}etworks on {E}dge {D}evices},
+  booktitle = {Proc. IEEE Int. Conf. Cognitive Computing (IC2E)},
+  year      = {2021},
+  doi       = {10.1109/IC2E52221.2021.00016},
+  note      = {arXiv:2108.09457; FP32/INT8 latency, accuracy, power benchmark}
+}
+
+@article{boutros2022pocketnet,
+  author  = {Fadi Boutros and Patrick Siebke and Marcel Klemt and Naser Damer and Florian Kirchbuchner and Arjan Kuijper},
+  title   = {{P}ocket{N}et: {E}xtreme {L}ightweight {F}ace {R}ecognition {N}etwork {U}sing {N}eural {A}rchitecture {S}earch and {M}ultistep {K}nowledge {D}istillation},
+  journal = {IEEE Access},
+  volume  = {10},
+  year    = {2022},
+  doi     = {10.1109/ACCESS.2022.3175614},
+  note    = {SCIE Q2; 0.92M param NAS+distillation face verifier}
+}
+
+@inproceedings{boutros2022quantface,
+  author    = {Fadi Boutros and Naser Damer and Arjan Kuijper},
+  title     = {{Q}uant{F}ace: {T}owards {L}ightweight {F}ace {R}ecognition by {S}ynthetic {D}ata {L}ow-bit {Q}uantization},
+  booktitle = {Proc. Int. Conf. Pattern Recognition (ICPR)},
+  year      = {2022},
+  doi       = {10.1109/ICPR56361.2022.9955645},
+  note      = {arXiv:2206.10526; QAT with synthetic data, w8a8/w6a6}
+}
+
+@article{george2024edgeface,
+  author  = {Anjith George and Christophe Ecabert and Hatef Otroshi Shahreza and Ketan Kotwal and S{\'e}bastien Marcel},
+  title   = {{E}dge{F}ace: {E}fficient {F}ace {R}ecognition {M}odel for {E}dge {D}evices},
+  journal = {IEEE Trans. Biometrics, Behavior, and Identity Science (T-BIOM)},
+  year    = {2024},
+  doi     = {10.1109/TBIOM.2024.3352164},
+  note    = {JCR Q2 (ESCI)/SJR Q1; arXiv:2307.01838; EdgeNeXt backbone + LoRaLin, 1.77M top EFaR 2023 track}
+}
+
+@article{kolf2024mixquantbio,
+  author  = {Jan Niklas Kolf and Jurek Elliesen and Naser Damer and Fadi Boutros},
+  title   = {{M}ix{Q}uant{B}io: {T}owards extreme face and periocular recognition model compression with mixed-precision quantization},
+  journal = {Engineering Applications of Artificial Intelligence},
+  year    = {2024},
+  doi     = {10.1016/j.engappai.2024.109144},
+  note    = {SCI Q1; mixed-precision low-bit quantization, up to 16x memory reduction}
+}
+
+@article{shahreza2024synthdistill,
+  author  = {Hatef Otroshi Shahreza and Anjith George and S{\'e}bastien Marcel},
+  title   = {Face {R}ecognition with {K}nowledge {D}istillation from {S}ynthetic {D}ata},
+  journal = {IEEE Access},
+  year    = {2024},
+  doi     = {10.1109/ACCESS.2024.3505621},
+  note    = {journal extension of SynthDistill IJCB 2023 (10.1109/IJCB57857.2023.10448642)}
+}
+
+@inproceedings{susanj2026uerc2026,
+  author    = {D. Su{\v s}anj and J. Jin and M. Tokumasu and T. Ohki and A. Kamboj and D. P. Arun and V. {\v S}truc and P. Peer and {\v Z}. Emer{\v s}i{\v c} and others},
+  title     = {The {U}nconstrained {E}ar {R}ecognition {C}hallenge 2026 {S}ize {M}atters: {E}ar {B}iometrics on {CPU}-{O}nly {D}evices},
+  booktitle = {Proc. IEEE Int. Joint Conf. Biometrics (IJCB)},
+  year      = {2026},
+  doi       = {10.1109/ijcb69177.2026.11801823},
+  note      = {CORE B; Track 2 Raspberry Pi 4B CPU-only benchmark, 8 models, GIN-Ear 267s/EER 9.5%, TinyViT INT8 3067s/EER 11.9%}
+}
