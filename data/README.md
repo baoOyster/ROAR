@@ -8,11 +8,14 @@ This directory is **git-ignored** (except this README). All images live here.
 data/
 ├─ raw/
 │  ├─ earvn1/          # original EarVN1.0 images, download structure preserved (1 folder = 1 ID)
-│  ├─ vggface_ear/     # 234,651 cropped ear JPEGs (train600.rar, test60.rar) + detection CSVs
-│  └─ rpi_capture/     # self-collected - currently a phone; record model/distance/lighting
-├─ interim/            # crops, resizes, intermediate outputs (disposable, reproducible)
-├─ processed/          # normalized shards for the dataloader (112x112 / 224x224)
-└─ annotations/        # MANUAL LABELS + guideline - MUST be committed, see note below
+│  ├─ vggface_ear/     # 234,651 extracted cropped ear JPEGs (from train600.rar/test60.rar, archives removed after extraction) + detection CSVs
+│  └─ rpi_capture/     # self-collected, currently empty; record model/distance/lighting when capture starts
+├─ interim/
+│  └─ occlusion_masks/ # frozen mask bank (12 cells, seed 42). Deterministic: deletable, regenerates identical,
+│                      # but E1-E4 runs must reuse the same masks. Cache, not disposable scratch.
+├─ processed/          # OPTIONAL: normalized shards for the dataloader (112x112). Not used yet;
+│                      # current runs read JPEGs directly. Only add if I/O becomes a bottleneck.
+└─ annotations/        # MANUAL LABELS + guideline - MUST be committed, see note below (empty: project uses automatic manifests, no manual labels)
 ```
 
 ## Rules
@@ -49,5 +52,7 @@ data/
   training; do not describe this dataset as high-resolution.
 - Extraction audit, archive hashes, and join results:
   `manifests/vggface_ear_stats.md`.
-- 234k small JPEGs on NTFS/Windows starve the dataloader on I/O. Pack them into shards
-  (WebDataset tar or LMDB) under `processed/` before training.
+- 234k small JPEGs on NTFS/Windows can starve the dataloader on I/O during full
+  training runs. Current evaluation runs (E0-E4, ROAR) read JPEGs directly and are
+  fine; only consider WebDataset tar or LMDB shards under `processed/` if a future
+  training run shows I/O bottlenecks. Not done yet, not required for the paper.

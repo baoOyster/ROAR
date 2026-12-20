@@ -44,9 +44,11 @@ diagrams (inference, pair scoring, training, and edge export paths).
 
 ## Five rules
 
-1. **`data/` never goes into git.** `manifests/` and manual labels **must** go into git -
-   immutable splits are what makes numbers comparable, and manual labels are
-   unrecoverable human labor.
+1. **`data/` never goes into git.** `manifests/` must go into git - immutable splits
+   are what makes numbers comparable. This project uses automatic manifests (built
+   from dataset detection CSVs) and no manual labels; if a manual labeling step
+   appears later, those labels become the most expensive asset and must be committed
+   immediately.
 2. **1 config = 1 row in the results table.** Run directories are
    `results/runs/<exp>/<git-sha>-<config-hash>/`. A number that cannot be traced back
    to its config is worthless.
