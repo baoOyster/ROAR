@@ -11,14 +11,47 @@ experiment contract) — read that first before starting any task below.
 |---|---|---|---|
 | T3 | New method on the shared protocol (e.g. LaMa or diffusion inpainting) | Yen | branch `exp/yen-<topic>` |
 | T4 | E0 baseline x EarVN1.0 (verifier generalization) | Phuc | `configs/exp/e0_clean_earvn.yaml` + run directory; the E1 config `configs/exp/e1_masked_earvn.yaml` already exists |
-| T5 | AWE-W segmentation dataset download + license + stats | Phuc | `data/raw/awe_seg/` populated, `data/README.md` updated |
+| T5 | AWE-Full segmentation dataset request + license + stats (Bao requests; Phuc takes over once access is granted) | Bao → Phuc | `data/raw/awe_seg/` populated, `data/README.md` updated |
 | T6 | Phone capture protocol doc for `rpi_capture` | Phuc | `docs/capture_protocol.md` |
-| T7 | E5: Pi 4B benchmark (INT8 + FP32, p50/p95, RAM, throttle) | Bao | `benchmark_int8.json`, `benchmark_fp32.json` |
-| T8 | Pareto accuracy-latency table | Bao | `results/tables/e5_pareto.csv` + paper section |
-| T9 | Merge teammate PRs into final tables | Bao | `results/tables/*.csv` merged |
-| T10 | Paper: External Validation section with the EarVN numbers | Bao | `paper/paper.tex` |
-| T11 | Paper: final proofread (spelling, style, IEEE format) | Bao | clean `paper.tex` |
-| T12 | Fig. 1 architecture PDF (publication-grade, from `docs/ARCHITECTURE.md`) | Bao | `paper/figures/architecture.pdf` |
+| T7 | E5: Pi 4B benchmark (INT8 + FP32, p50/p95, RAM, throttle) | Bao only (Pi owner; benchmark runs must come from one machine) | `benchmark_int8.json`, `benchmark_fp32.json` |
+| T8 | Pareto accuracy-latency table | whole team | `results/tables/e5_pareto.csv` + paper section |
+| T9 | Merge teammate PRs into final tables | whole team | `results/tables/*.csv` merged |
+| T10 | Paper: External Validation section with the EarVN numbers | whole team | `paper/paper.tex` |
+| T11 | Paper: final proofread (spelling, style, IEEE format) | whole team | clean `paper.tex` |
+| T12 | Fig. 1 architecture PDF (publication-grade, from `docs/ARCHITECTURE.md`) | whole team | `paper/figures/architecture.pdf` |
+
+## Paper collaboration (T10-T11)
+
+The paper is edited jointly. Add every teammate as a **collaborator** on the
+GitHub repo (`baoOyster/ROAR`, Settings → Collaborators) and as **writer** on
+the Hugging Face model repo if they need to contribute results there.
+
+Two working modes:
+
+1. **Branch + PR (default).** Everyone edits `paper/paper.tex` and
+   `docs/*.md` on their own branch (`docs/<name>-<topic>`), opens a PR, and
+   any other member reviews. This keeps one authoritative copy with history.
+2. **Direct push to main is allowed for paper/docs edits only** — for small
+   fixes (typo, wording, citation), a PR per comma is overhead. Rules:
+   - results tables, configs, and code still go through PRs;
+   - never rebase someone else's in-flight edits — pull before pushing;
+   - commit messages describe the section, e.g. "paper: tighten abstract".
+
+Splitting by section avoids collisions:
+
+| Section | Suggested first editor | Others review |
+|---|---|---|
+| Abstract, Introduction | Bao | everyone |
+| Related Work | Bao (owner of related_work.csv) | Yen, Phuc |
+| Proposed Method | Bao | everyone |
+| Experimental Setup | Phuc (datasets/protocol doc) | Bao |
+| Results (E0-E4, ROAR) | Bao | everyone |
+| External Validation | whoever has the EarVN numbers | everyone |
+| Edge Benchmark + Pareto | Bao (Pi owner) | everyone |
+| Limitations, Ethics, Conclusion | rotate: Phuc first draft | everyone |
+
+LaTeX build needs `pdflatex` + `bibtex`; `paper/paper.pdf` is committed after
+each edit so members without LaTeX can still read the latest.
 
 ## T3 — Yen: new method (detailed)
 
@@ -59,13 +92,17 @@ T4 (about 1 hour, inference only):
 3. Report macro EER, per-cell EER, and paired deltas in the standard output
    schema.
 
-T5 (half a day):
+T5 (Bao: submit request; Phuc: stats after access):
 
-1. Request/download AWE-W (AWE for Segmentation) via the official form,
-   place it under `data/raw/awe_seg/` preserving the original structure.
-2. Verify the license permits research use; add the license summary to
+1. **Bao**: submit the access request for **AWE-Full** (segmentation masks
+   for the original AWE images) using the joint AWE dataset agreement PDF
+   from awe.fri.uni-lj.si, addressed to ziga.emersic@fri.uni-lj.si with
+   subject "AWE Request: AWE-Full Dataset". Wait for the download link.
+2. **Phuc (after access is granted)**: place the archive under
+   `data/raw/awe_seg/` preserving the original structure.
+3. Verify the license permits research use; add the license summary to
    `data/README.md` next to the other dataset entries.
-3. Generate dataset stats (image count, identity count, mask coverage) with
+4. Generate dataset stats (image count, identity count, mask coverage) with
    `scripts/build_manifests.py --help` conventions or a small one-off script;
    do not modify frozen manifests.
 
@@ -83,8 +120,10 @@ T6 (half a day):
   (bootstrap 1000, seed 42), and test identities are shared infrastructure.
   Nobody modifies them.
 - Each member owns their config, their branch, their results directory.
-- `main` is protected: PRs only, reviewed by Bao.
-- Bao merges all numbers into the final paper tables after each PR lands.
+- `main` accepts direct pushes for paper/docs edits; results tables,
+  configs, and code still go through PRs (any teammate can review).
+- Numbers from experiment PRs are merged into the final paper tables by the
+  person finishing that task; Bao does the final assembly pass.
 
 ## Current results snapshot (for orientation, not for editing)
 
