@@ -29,3 +29,11 @@ dist/
 .idea/
 .DS_Store
 Thumbs.db
+
+# LaTeX build artifacts (keep paper/paper.pdf committed for sharing)
+paper/paper.aux
+paper/paper.bbl
+paper/paper.blg
+paper/paper.fdb_latexmk
+paper/paper.fls
+paper/paper.log
