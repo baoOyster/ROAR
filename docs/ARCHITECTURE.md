@@ -1,4 +1,5 @@
 # ROAR Architecture
+
 Source of truth: `src/eartrust/models/roar.py` + `configs/model/roar.yaml`.
 All module sizes are actual parameter counts of the frozen checkpoints
 (`v1.0-ear` verifier, `v1.1-roar-telea` pipeline).
