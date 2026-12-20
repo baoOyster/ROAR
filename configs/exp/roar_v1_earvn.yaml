@@ -1,0 +1,41 @@
+experiment: roar_v1_earvn
+split_manifest: manifests/split_earvn1.csv
+val_pairs: manifests/pairs_earvn1_val.csv
+test_pairs: manifests/pairs_earvn1_test.csv
+data_root: null
+
+# ROAR telea pipeline on EarVN1.0 as external validation.
+# Same frozen stack as roar_v1_hybrid_telea (VGGFace-Ear); only the dataset
+# changes. No retraining, same mask bank seed.
+prefill: telea
+
+model:
+  variant: edgeface_s_gamma_05
+  input_size: 112
+  batch_size: 32
+  device: auto
+
+verifier:
+  repo: baoOyster/eartrust-edgeface-s-ear
+  file: edgeface_s_gamma_05_ear.pt
+  revision: v1.0-ear
+
+roar:
+  checkpoint: null
+  repo: baoOyster/eartrust-edgeface-s-ear
+  file: roar_v1_telea.pt
+  revision: main
+
+occlusion:
+  types: [rect, blob, band, multi]
+  severities: [0.1, 0.3, 0.5]
+
+metrics:
+  far_targets: [0.01, 0.001]
+  bootstrap_samples: 1000
+  seed: 42
+
+output:
+  run_dir: results/runs/roar_v1_earvn
+  table: results/tables/roar_v1_earvn.csv
+  mask_bank: data/interim/occlusion_masks
