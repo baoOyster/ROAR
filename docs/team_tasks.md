@@ -1,25 +1,24 @@
 # Team Task Assignments
 
-Version 1 (2026-12-20). Concrete task split for the three-person team.
-Complements `docs/team_experiment_guideline.md` (the non-negotiable experiment
-contract) — read that first before starting any task below.
+Version 1.1 (2026-12-20). Concrete task split for the three-person team.
+Completed work is recorded in `results/` and the paper — this board lists only
+open work. Complements `docs/team_experiment_guideline.md` (the non-negotiable
+experiment contract) — read that first before starting any task below.
 
 ## Task board
 
-| ID | Task | Owner | Status | Output |
-|---|---|---|---|---|
-| T1 | ROAR x EarVN1.0 external validation | Bao | done | `results/runs/roar_v1_earvn/` |
-| T2 | E1 x EarVN1.0 baseline | Bao | done | `results/runs/e1_masked_earvn/` |
-| T3 | New method on the shared protocol (e.g. LaMa or diffusion inpainting) | Yen | in progress | branch `exp/yen-<topic>` |
-| T4 | E0/E1 baseline x EarVN1.0 (verifier generalization) | Phuc | not started | `configs/exp/e0_earvn.yaml`, `configs/exp/e1_masked_earvn.yaml` exists — Phuc runs it |
-| T5 | AWE-W segmentation dataset download + license + stats | Phuc | not started | `data/raw/awe_seg/` populated, `data/README.md` updated |
-| T6 | Phone capture protocol doc for `rpi_capture` | Phuc | not started | `docs/capture_protocol.md` |
-| T7 | E5: Pi 4B benchmark (INT8 + FP32, p50/p95, RAM, throttle) | Bao | blocked (Pi offline) | `benchmark_int8.json`, `benchmark_fp32.json` |
-| T8 | Pareto accuracy-latency table | Bao | blocked by T7 | `results/tables/e5_pareto.csv` + paper section |
-| T9 | Merge teammate PRs into final tables | Bao | pending T3 | `results/tables/*.csv` merged |
-| T10 | Paper: External Validation section with T1/T2/T4 numbers | Bao | in progress | `paper/paper.tex` |
-| T11 | Paper: final proofread (spelling, style, IEEE format) | Bao | pending all | clean `paper.tex` |
-| T12 | Fig. 1 architecture PDF (publication-grade, from `docs/ARCHITECTURE.md`) | unassigned | not started | `paper/figures/architecture.pdf` |
+| ID | Task | Owner | Output |
+|---|---|---|---|
+| T3 | New method on the shared protocol (e.g. LaMa or diffusion inpainting) | Yen | branch `exp/yen-<topic>` |
+| T4 | E0 baseline x EarVN1.0 (verifier generalization) | Phuc | `configs/exp/e0_clean_earvn.yaml` + run directory; the E1 config `configs/exp/e1_masked_earvn.yaml` already exists |
+| T5 | AWE-W segmentation dataset download + license + stats | Phuc | `data/raw/awe_seg/` populated, `data/README.md` updated |
+| T6 | Phone capture protocol doc for `rpi_capture` | Phuc | `docs/capture_protocol.md` |
+| T7 | E5: Pi 4B benchmark (INT8 + FP32, p50/p95, RAM, throttle) | Bao | `benchmark_int8.json`, `benchmark_fp32.json` |
+| T8 | Pareto accuracy-latency table | Bao | `results/tables/e5_pareto.csv` + paper section |
+| T9 | Merge teammate PRs into final tables | Bao | `results/tables/*.csv` merged |
+| T10 | Paper: External Validation section with the EarVN numbers | Bao | `paper/paper.tex` |
+| T11 | Paper: final proofread (spelling, style, IEEE format) | Bao | clean `paper.tex` |
+| T12 | Fig. 1 architecture PDF (publication-grade, from `docs/ARCHITECTURE.md`) | Bao | `paper/figures/architecture.pdf` |
 
 ## T3 — Yen: new method (detailed)
 
@@ -51,13 +50,13 @@ Time estimate: 1-2 days for a pretrained-model baseline.
 
 T4 (about 1 hour, inference only):
 
-1. Run the already-committed configs
-   `configs/exp/e0_clean_finetuned.yaml` and
-   `configs/exp/e1_masked_earvn.yaml` after adding an
-   `e0_clean_earvn.yaml` (copy `e0_clean_finetuned.yaml`, change
-   `split_manifest`/`val_pairs`/`test_pairs` to the EarVN manifests and
-   `output.*` paths; keep every other block identical).
-2. Report macro EER, per-cell EER, and paired deltas in the standard output
+1. Create `configs/exp/e0_clean_earvn.yaml` (copy
+   `configs/exp/e0_clean_finetuned.yaml`, change `split_manifest`,
+   `val_pairs`, and `test_pairs` to the EarVN manifests and the
+   `output.*` paths; keep every other block identical) and run it.
+2. `configs/exp/e1_masked_earvn.yaml` already exists and is committed —
+   run it as-is.
+3. Report macro EER, per-cell EER, and paired deltas in the standard output
    schema.
 
 T5 (half a day):
