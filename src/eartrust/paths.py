@@ -17,11 +17,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 RAW_EARVN1 = "raw/earvn1"
 RAW_VGGFACE_EAR = "raw/vggface_ear"
-RAW_AWE_SEG = "raw/awe_seg"
 RAW_RPI_CAPTURE = "raw/rpi_capture"
 INTERIM = "interim"
-PROCESSED = "processed"
-ANNOTATIONS = "annotations"
 
 
 def data_root() -> Path:

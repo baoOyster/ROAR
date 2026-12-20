@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 import torch
+from huggingface_hub import hf_hub_download
 from PIL import Image, ImageDraw
 
 from eartrust.data.manifest import load_split_manifest, resolve_image
@@ -16,7 +17,6 @@ from eartrust.data.occlusion import compose, occlusion_mask, telea_prefill
 from eartrust.data.transforms import preprocess_image
 from eartrust.edge.export_roar import build_modules_from_state, load_roar_components
 from eartrust.paths import PROJECT_ROOT, data_root
-from huggingface_hub import hf_hub_download
 
 CELLS = (
     ("rect", 0.10),

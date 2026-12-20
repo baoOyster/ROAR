@@ -9,7 +9,6 @@ data/
 ├─ raw/
 │  ├─ earvn1/          # original EarVN1.0 images, download structure preserved (1 folder = 1 ID)
 │  ├─ vggface_ear/     # 234,651 cropped ear JPEGs (train600.rar, test60.rar) + detection CSVs
-│  ├─ awe_seg/         # AWE for Segmentation: 1,000 images + binary masks (to train U-Net)
 │  └─ rpi_capture/     # self-collected - currently a phone; record model/distance/lighting
 ├─ interim/            # crops, resizes, intermediate outputs (disposable, reproducible)
 ├─ processed/          # normalized shards for the dataloader (112x112 / 224x224)
