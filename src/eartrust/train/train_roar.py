@@ -532,6 +532,7 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
             "spec": spec_label,
             "train_visible": totals["visible"] / max(totals["count"], 1),
             "train_identity": totals["identity"] / max(totals["count"], 1),
+            "train_masked": totals["masked"] / max(totals["count"], 1),
         }
         if (epoch + 1) % config.val_every == 0 or epoch == config.epochs_stage1 - 1:
             val_specs = (
@@ -560,11 +561,15 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
                     best_val,
                 )
         history.append(record)
-        print(
+        summary = (
             f"stage1 epoch {epoch + 1}/{config.epochs_stage1} "
             f"grid={config.grid_sampling} "
-            f"visible={record['train_visible']:.4f} identity={record['train_identity']:.4f}"
+            f"visible={record['train_visible']:.4f} identity={record['train_identity']:.4f} "
+            f"masked={record['train_masked']:.4f}"
         )
+        if "val_macro_restored_eer" in record:
+            summary += f" val_macro_restored={record['val_macro_restored_eer']:.4f}"
+        print(summary)
         _save_state(output_dir / "last_state.pt", pipeline, 1, epoch, optimizer1, float("inf"))
 
     if config.epochs_stage2 > 0:
