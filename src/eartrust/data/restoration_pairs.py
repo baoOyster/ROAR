@@ -113,7 +113,9 @@ class RestorationPairDataset(Dataset[tuple[torch.Tensor, torch.Tensor, torch.Ten
         resized = square.resize(
             (self.image_size, self.image_size), Image.Resampling.BILINEAR
         )
-        return np.asarray(resized, dtype=np.uint8)
+        # Pillow >= 10 hands out a read-only buffer; torch refuses
+        # non-writable arrays, so make an explicit copy.
+        return np.asarray(resized, dtype=np.uint8).copy()
 
     def __getitem__(self, index: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         rng = random.Random(self.seed + index)

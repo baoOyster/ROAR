@@ -438,6 +438,7 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
     best_val = float("inf")
     for epoch in range(config.epochs_stage1):
         if config.grid_sampling == "per_sample":
+            spec_label = "per_sample"
             dataset = RestorationPairDataset(
                 split_manifest,
                 str(data_root),
@@ -450,6 +451,7 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
             )
         else:
             spec = _epoch_spec(config, specs, epoch, random.Random(config.seed + epoch))
+            spec_label = spec.label
             dataset = RestorationPairDataset(
                 split_manifest,
                 str(data_root),
@@ -468,7 +470,15 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
             pin_memory=device.type == "cuda",
             persistent_workers=config.num_workers > 0,
         )
-        totals = {"visible": 0.0, "identity": 0.0, "mask": 0.0, "severity": 0.0, "adv": 0.0, "count": 0}
+        totals = {
+            "visible": 0.0,
+            "identity": 0.0,
+            "masked": 0.0,
+            "mask": 0.0,
+            "severity": 0.0,
+            "adv": 0.0,
+            "count": 0,
+        }
         for occluded, clean, mask in loader:
             occluded = occluded.to(device, non_blocking=True)
             clean = clean.to(device, non_blocking=True)
@@ -512,14 +522,14 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
                 disc_loss.backward()
                 disc_optimizer.step()
             totals["count"] += occluded.shape[0]
-            for key in ("visible", "identity", "mask", "severity", "adversarial"):
+            for key in ("visible", "identity", "masked", "mask", "severity", "adversarial"):
                 if key in parts:
                     totals["adv" if key == "adversarial" else key] += float(parts[key].detach())
 
         record: dict[str, Any] = {
             "stage": 1,
             "epoch": epoch,
-            "spec": spec.label,
+            "spec": spec_label,
             "train_visible": totals["visible"] / max(totals["count"], 1),
             "train_identity": totals["identity"] / max(totals["count"], 1),
         }
