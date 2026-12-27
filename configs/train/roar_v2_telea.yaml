@@ -1,0 +1,66 @@
+# ROAR v2 retrain with Telea-prefilled inputs (protocol v1.6).
+# Changes vs configs/train/roar_telea.yaml (roar_v1):
+#   - occlusion.grid_sampling: per_sample -> every batch draws from all 12
+#     (type, severity) cells inside each epoch. roar_v1 with 8 epochs and
+#     per_epoch cycling only trained 8 of the 12 cells.
+#   - training.augment: true -> protocol section 5 brightness/contrast jitter
+#     + small translation (roar_v1 passed transform=None, i.e. no augmentation).
+#   - losses.masked: 0.1 -> L1 on the occluded pixels; roar_v1 supervised the
+#     masked region only through the identity term.
+#   - validation.all_specs: true -> macro EER over all 12 cells on validation;
+#     best_state.pt is saved on macro restored EER instead of keeping the last.
+experiment: roar_v2_telea
+split_manifest: manifests/split_vggface_ear.csv
+val_pairs: manifests/pairs_vggface_ear_val.csv
+test_pairs: manifests/pairs_vggface_ear_test.csv
+data_root: null
+output_dir: results/runs/roar_v2_telea
+
+model:
+  variant: edgeface_s_gamma_05
+  checkpoint: null
+  checkpoint_repo: baoOyster/eartrust-edgeface-s-ear
+  checkpoint_file: edgeface_s_gamma_05_ear.pt
+  checkpoint_revision: v1.0-ear
+  input_size: 112
+
+training:
+  batch_size: 64
+  device: auto
+  epochs_stage1: 24
+  epochs_stage2: 4
+  lr_stage1: 0.0002
+  lr_stage2: 0.0002
+  weight_decay: 0.0001
+  num_workers: 4
+  amp: true
+  seed: 123
+  limit: null
+  augment: true
+
+losses:
+  adversarial: false      # ROAR-L; try adversarial: true (ROAR-G) only after
+  visible: 1.0
+  identity: 0.5
+  masked: 0.1
+  mask: 0.5
+  severity: 0.1
+  adversarial_weight: 0.01
+
+arcface:
+  # ArcFace is not used by ROAR training; kept for config compatibility.
+  margin: 0.30
+  scale: 30.0
+
+occlusion:
+  use_grid: true
+  grid_sampling: per_sample
+  prefill: telea
+
+validation:
+  every: 2
+  batch_size: 64
+  val_limit: null
+  all_specs: true
+
+resume: null

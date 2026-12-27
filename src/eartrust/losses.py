@@ -15,6 +15,7 @@ class RestorationLossWeights:
 
     visible: float = 1.0
     identity: float = 0.5
+    masked: float = 0.0
     mask: float = 0.5
     severity: float = 0.1
     adversarial: float = 0.0
@@ -34,6 +35,25 @@ def visible_l1(restored: Tensor, clean: Tensor, mask: Tensor) -> Tensor:
     visible = 1.0 - mask
     denominator = (visible.sum() * restored.shape[1]).clamp_min(1.0)
     return ((restored - clean).abs() * visible).sum() / denominator
+
+
+def masked_l1(restored: Tensor, clean: Tensor, mask: Tensor) -> Tensor:
+    """L1 reconstruction restricted to the masked (occluded) pixels.
+
+    Complements ``visible_l1``: the occluded region is otherwise supervised
+    only through the identity term.
+    """
+    if restored.shape != clean.shape:
+        raise ValueError("restored and clean must have the same shape")
+    if (
+        mask.ndim != 4
+        or mask.shape[0] != restored.shape[0]
+        or mask.shape[1] != 1
+        or mask.shape[-2:] != restored.shape[-2:]
+    ):
+        raise ValueError("mask must have shape (B, 1, H, W) matching the images")
+    denominator = (mask.sum() * restored.shape[1]).clamp_min(1.0)
+    return ((restored - clean).abs() * mask).sum() / denominator
 
 
 def identity_preservation_loss(
@@ -123,6 +143,11 @@ class RestorationLoss(nn.Module):
         identity = identity_preservation_loss(verifier, restored, clean)
         components["identity"] = identity
         total = total + self.weights.identity * identity
+
+        if self.weights.masked > 0:
+            masked = masked_l1(restored, clean, mask)
+            components["masked"] = masked
+            total = total + self.weights.masked * masked
 
         if mask_logits is not None or target_mask is not None:
             if mask_logits is None or target_mask is None:

@@ -91,3 +91,23 @@ def test_custom_transform_is_used(tmp_path: Path) -> None:
     item = dataset[0]
     assert item["image_a"].shape == (4, 5, 3)
     assert item["image_b"].shape == (4, 5, 3)
+
+
+def test_restoration_pair_spec_pool_and_augment(tmp_path: Path) -> None:
+    from eartrust.data.occlusion import full_grid
+    from eartrust.data.restoration_pairs import RestorationPairDataset
+
+    manifest, _ = build(tmp_path)
+    dataset = RestorationPairDataset(
+        manifest, str(tmp_path), spec_pool=full_grid(), seed=123, augment=True
+    )
+    occluded, clean, mask = dataset[0]
+    assert occluded.shape == (3, 112, 112)
+    assert clean.shape == (3, 112, 112)
+    assert mask.shape == (1, 112, 112)
+    assert float(mask.max()) <= 1.0
+    # same seed -> same mask choice and augmentation (deterministic)
+    other = RestorationPairDataset(
+        manifest, str(tmp_path), spec_pool=full_grid(), seed=123, augment=True
+    )
+    assert np.allclose(other[0][2], mask)

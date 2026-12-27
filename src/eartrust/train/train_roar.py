@@ -71,13 +71,17 @@ class ROARTrainConfig:
     loss_identity: float
     loss_mask: float
     loss_severity: float
+    loss_masked: float
     loss_adversarial: float
     val_every: int
     val_batch_size: int
+    val_all_specs: bool
     limit: int | None
     val_limit: int | None
     use_grid: bool
+    grid_sampling: str
     prefill: str
+    augment: bool
     resume: Path | None
 
     @classmethod
@@ -121,13 +125,17 @@ class ROARTrainConfig:
                 loss_identity=float(losses.get("identity", 0.5)),
                 loss_mask=float(losses.get("mask", 0.5)),
                 loss_severity=float(losses.get("severity", 0.1)),
+                loss_masked=float(losses.get("masked", 0.0)),
                 loss_adversarial=float(losses.get("adversarial_weight", 0.01)),
                 val_every=int(validation.get("every", 1)),
                 val_batch_size=int(validation.get("batch_size", 64)),
+                val_all_specs=bool(validation.get("all_specs", False)),
                 limit=_optional_int(training.get("limit")),
                 val_limit=_optional_int(validation.get("val_limit")),
                 use_grid=bool(occlusion.get("use_grid", False)),
+                grid_sampling=str(occlusion.get("grid_sampling", "per_epoch")),
                 prefill=str(occlusion.get("prefill", "black")),
+                augment=bool(training.get("augment", False)),
                 resume=_resolve_optional(data.get("resume")),
             )
         except KeyError as exc:
@@ -144,6 +152,12 @@ class ROARTrainConfig:
             raise ValueError("loss_identity weight must be in [0, 2]")
         if config.prefill not in ("black", "telea"):
             raise ValueError("prefill must be 'black' or 'telea'")
+        if config.grid_sampling not in ("per_epoch", "per_sample"):
+            raise ValueError("grid_sampling must be 'per_epoch' or 'per_sample'")
+        if config.grid_sampling == "per_sample" and not config.use_grid:
+            raise ValueError("grid_sampling 'per_sample' requires occlusion.use_grid")
+        if config.loss_masked < 0:
+            raise ValueError("loss_masked weight must be non-negative")
         return config
 
 
@@ -242,12 +256,12 @@ def _val_metrics(
     batch_size: int,
     device: torch.device,
     prefill: str = "black",
+    specs: tuple[MaskSpec, ...] = (MaskSpec("rect", 0.30),),
 ) -> dict[str, float]:
     from eartrust.data.manifest import resolve_image
     from eartrust.data.occlusion import compose, occlusion_mask
     from eartrust.data.transforms import preprocess_image
 
-    spec = MaskSpec("rect", 0.30)
     enrollment_emb: dict[str, torch.Tensor] = {}
     probe_emb: dict[str, torch.Tensor] = {}
     paths = sorted({pair.path_a for pair in manifest.pairs})
@@ -262,56 +276,72 @@ def _val_metrics(
             enrollment_emb[path] = vector
 
     probe_paths = sorted({pair.path_b for pair in manifest.pairs})
-    for start in range(0, len(probe_paths), batch_size):
-        chunk_paths = probe_paths[start : start + batch_size]
-        occluded_arrays = []
-        clean_arrays = []
-        for path in chunk_paths:
-            image = preprocess_image(resolve_image(data_root, path), size=input_size)
-            mask = occlusion_mask(path, spec.occlusion_type, spec.severity, *image.shape[:2])
-            if prefill == "telea":
-                occluded_arrays.append(telea_prefill(image, mask))
-            else:
-                occluded_arrays.append(compose(image, mask, fill_value=0.0))
-            clean_arrays.append(image)
-        occluded = _embed_from_arrays(pipeline.verifier, occluded_arrays, device)
-        clean = _embed_from_arrays(pipeline.verifier, clean_arrays, device)
-        restored = pipeline.restore(
-            torch.from_numpy(np.stack(occluded_arrays)).permute(0, 3, 1, 2)
-            .to(device=device, dtype=torch.float32)
-            .div_(255.0)
-        )
-        restored_emb = pipeline.verifier(restored.restored).detach().cpu()
-        for index, path in enumerate(chunk_paths):
-            probe_emb[path] = (occluded[index], restored_emb[index], clean[index])
-
-    scores = {"original": [], "restored": [], "fused": []}
-    labels = []
-    with torch.inference_mode():
-        for pair in manifest.pairs:
-            enrollment = enrollment_emb[pair.path_a]
-            occluded, restored, clean = probe_emb[pair.path_b]
-            original_score = float((enrollment * occluded).sum())
-            restored_score = float((enrollment * restored).sum())
-            weights, _gate = pipeline.reliability_head(
-                enrollment.unsqueeze(0).to(device),
-                torch.zeros_like(enrollment).unsqueeze(0).to(device),
-                restored.unsqueeze(0).to(device),
-                torch.zeros_like(restored).unsqueeze(0).to(device),
-                torch.tensor([original_score], device=device),
-                torch.tensor([restored_score], device=device),
-            )
-            fused = weights[0, 0].item() * original_score + weights[0, 1].item() * restored_score
-            scores["original"].append(original_score)
-            scores["restored"].append(restored_score)
-            scores["fused"].append(fused)
-            labels.append(pair.label)
-
     result: dict[str, float] = {}
-    for name, values in scores.items():
-        metrics = compute_metrics(values, labels)
-        result[f"{name}_eer"] = metrics["eer"]
-        result[f"{name}_roc_auc"] = metrics["roc_auc"]
+    variant_eers: dict[str, list[float]] = {
+        "original": [],
+        "restored": [],
+        "fused": [],
+    }
+    for spec in specs:
+        probe_emb: dict[str, tuple[torch.Tensor, torch.Tensor]] = {}
+        with torch.inference_mode():
+            for start in range(0, len(probe_paths), batch_size):
+                chunk_paths = probe_paths[start : start + batch_size]
+                occluded_arrays = []
+                for path in chunk_paths:
+                    image = preprocess_image(
+                        resolve_image(data_root, path), size=input_size
+                    )
+                    mask = occlusion_mask(
+                        path, spec.occlusion_type, spec.severity, *image.shape[:2]
+                    )
+                    if prefill == "telea":
+                        occluded_arrays.append(telea_prefill(image, mask))
+                    else:
+                        occluded_arrays.append(compose(image, mask, fill_value=0.0))
+                occluded = _embed_from_arrays(
+                    pipeline.verifier, occluded_arrays, device
+                )
+                restored = pipeline.restore(
+                    torch.from_numpy(np.stack(occluded_arrays)).permute(0, 3, 1, 2)
+                    .to(device=device, dtype=torch.float32)
+                    .div_(255.0)
+                )
+                restored_emb = pipeline.verifier(restored.restored).detach().cpu()
+                for index, path in enumerate(chunk_paths):
+                    probe_emb[path] = (occluded[index], restored_emb[index])
+
+            scores = {"original": [], "restored": [], "fused": []}
+            labels = []
+            for pair in manifest.pairs:
+                enrollment = enrollment_emb[pair.path_a]
+                occluded, restored = probe_emb[pair.path_b]
+                original_score = float((enrollment * occluded).sum())
+                restored_score = float((enrollment * restored).sum())
+                weights, _gate = pipeline.reliability_head(
+                    enrollment.unsqueeze(0).to(device),
+                    torch.zeros_like(enrollment).unsqueeze(0).to(device),
+                    restored.unsqueeze(0).to(device),
+                    torch.zeros_like(restored).unsqueeze(0).to(device),
+                    torch.tensor([original_score], device=device),
+                    torch.tensor([restored_score], device=device),
+                )
+                fused = (
+                    weights[0, 0].item() * original_score
+                    + weights[0, 1].item() * restored_score
+                )
+                scores["original"].append(original_score)
+                scores["restored"].append(restored_score)
+                scores["fused"].append(fused)
+                labels.append(pair.label)
+
+            for name, values in scores.items():
+                metrics = compute_metrics(values, labels)
+                result[f"{spec.label}_{name}_eer"] = metrics["eer"]
+                result[f"{spec.label}_{name}_roc_auc"] = metrics["roc_auc"]
+                variant_eers[name].append(metrics["eer"])
+    for name, values in variant_eers.items():
+        result[f"macro_{name}_eer"] = float(np.mean(values))
     return result
 
 
@@ -357,6 +387,7 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
     loss_weights = RestorationLossWeights(
         visible=config.loss_visible,
         identity=config.loss_identity,
+        masked=config.loss_masked,
         mask=config.loss_mask,
         severity=config.loss_severity,
         adversarial=config.loss_adversarial if config.adversarial else 0.0,
@@ -404,17 +435,31 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
         config.val_limit,
     )
 
+    best_val = float("inf")
     for epoch in range(config.epochs_stage1):
-        spec = _epoch_spec(config, specs, epoch, random.Random(config.seed + epoch))
-        dataset = RestorationPairDataset(
-            split_manifest,
-            str(data_root),
-            spec,
-            image_size=config.input_size,
-            limit=config.limit,
-            seed=config.seed + epoch,
-            prefill=config.prefill,
-        )
+        if config.grid_sampling == "per_sample":
+            dataset = RestorationPairDataset(
+                split_manifest,
+                str(data_root),
+                spec_pool=specs,
+                image_size=config.input_size,
+                limit=config.limit,
+                seed=config.seed + epoch,
+                prefill=config.prefill,
+                augment=config.augment,
+            )
+        else:
+            spec = _epoch_spec(config, specs, epoch, random.Random(config.seed + epoch))
+            dataset = RestorationPairDataset(
+                split_manifest,
+                str(data_root),
+                spec,
+                image_size=config.input_size,
+                limit=config.limit,
+                seed=config.seed + epoch,
+                prefill=config.prefill,
+                augment=config.augment,
+            )
         loader = DataLoader(
             dataset,
             batch_size=config.batch_size,
@@ -479,6 +524,9 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
             "train_identity": totals["identity"] / max(totals["count"], 1),
         }
         if (epoch + 1) % config.val_every == 0 or epoch == config.epochs_stage1 - 1:
+            val_specs = (
+                full_grid() if config.val_all_specs else (MaskSpec("rect", 0.30),)
+            )
             metrics = _val_metrics(
                 pipeline,
                 val_manifest,
@@ -487,11 +535,24 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
                 config.val_batch_size,
                 device,
                 prefill=config.prefill,
+                specs=val_specs,
             )
             record.update({f"val_{key}": value for key, value in metrics.items()})
+            val_eer = metrics["macro_restored_eer"]
+            if val_eer < best_val:
+                best_val = val_eer
+                _save_state(
+                    output_dir / "best_state.pt",
+                    pipeline,
+                    1,
+                    epoch,
+                    optimizer1,
+                    best_val,
+                )
         history.append(record)
         print(
-            f"stage1 epoch {epoch + 1}/{config.epochs_stage1} spec={spec.label} "
+            f"stage1 epoch {epoch + 1}/{config.epochs_stage1} "
+            f"grid={config.grid_sampling} "
             f"visible={record['train_visible']:.4f} identity={record['train_identity']:.4f}"
         )
         _save_state(output_dir / "last_state.pt", pipeline, 1, epoch, optimizer1, float("inf"))
@@ -608,6 +669,9 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
         "epochs_stage1": config.epochs_stage1,
         "epochs_stage2": config.epochs_stage2,
         "device": str(device),
+        "best_val_macro_restored_eer": (
+            None if best_val == float("inf") else best_val
+        ),
     }
     with (output_dir / "metrics.json").open("w", encoding="utf-8") as handle:
         json.dump(metrics_payload, handle, indent=2, default=str)

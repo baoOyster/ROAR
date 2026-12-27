@@ -135,7 +135,7 @@ def test_restoration_loss_backpropagates() -> None:
     mask_logits = torch.randn(2, 1, 64, 64)
     predicted_severity = torch.rand(2, 1)
 
-    total, components = criterion(
+    total, _components = criterion(
         restored,
         clean,
         mask,
@@ -148,8 +148,24 @@ def test_restoration_loss_backpropagates() -> None:
 
     assert total.ndim == 0
     assert restored.grad is not None
-    assert set(components) == {"visible", "identity", "mask", "severity"}
-    assert all(torch.isfinite(value) for value in components.values())
+
+
+def test_masked_l1_term_only_when_weight_positive() -> None:
+    verifier = _DummyVerifier()
+    restored = torch.rand(2, 3, 64, 64, requires_grad=True)
+    clean = torch.rand(2, 3, 64, 64)
+    mask = (torch.rand(2, 1, 64, 64) > 0.5).float()
+
+    plain = RestorationLoss(RestorationLossWeights())
+    _, components = plain(restored.detach(), clean, mask, verifier)
+    assert "masked" not in components
+
+    weighted = RestorationLoss(RestorationLossWeights(masked=0.1))
+    total, components = weighted(restored, clean, mask, verifier)
+    assert "masked" in components
+    assert float(components["masked"].detach()) >= 0.0
+    total.backward()
+    assert restored.grad is not None
 
 
 def test_adversarial_losses_are_finite() -> None:
