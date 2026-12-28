@@ -125,7 +125,7 @@ flowchart TD
     Xr --> V["Frozen EdgeFace-S"]
     V --> L1["Identity loss<br/>(cosine vs detached clean embedding)"]
      Xr --> L2["Visible-region L1<br/>vs clean probe"]
-     Xr --> L2b["Masked-region L1 (v2 config)<br/>vs clean probe"]
+     Xr --> L2b["Masked-region L1 (v2/v3 config)<br/>vs clean probe"]
     MP --> L3["Mask BCE + severity L1<br/>vs target mask"]
     Xr --> L4["Adversarial loss (ROAR-G only)<br/>via PatchGAN discriminator (0.17M)"]
     L1 --> L["Total restoration loss"]
@@ -134,6 +134,10 @@ flowchart TD
     L3 --> L
     L4 --> L
 ```
+
+`configs/train/roar_v3_telea.yaml` adds to the stage-1 recipe: weighted
+per-sample cell sampling (`occlusion.spec_weights`, severity-0.5 cells x3,
+severity-0.3 x1.5), masked L1 at 0.3, adversarial (ROAR-G), and 36 epochs.
 
 ### Stage 2 — ReliabilityHead (restoration frozen)
 

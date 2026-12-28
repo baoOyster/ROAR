@@ -80,6 +80,7 @@ class ROARTrainConfig:
     val_limit: int | None
     use_grid: bool
     grid_sampling: str
+    spec_weights: tuple[float, ...] | None
     prefill: str
     augment: bool
     resume: Path | None
@@ -134,6 +135,11 @@ class ROARTrainConfig:
                 val_limit=_optional_int(validation.get("val_limit")),
                 use_grid=bool(occlusion.get("use_grid", False)),
                 grid_sampling=str(occlusion.get("grid_sampling", "per_epoch")),
+                spec_weights=(
+                    None
+                    if occlusion.get("spec_weights") is None
+                    else tuple(float(w) for w in occlusion["spec_weights"])
+                ),
                 prefill=str(occlusion.get("prefill", "black")),
                 augment=bool(training.get("augment", False)),
                 resume=_resolve_optional(data.get("resume")),
@@ -156,6 +162,15 @@ class ROARTrainConfig:
             raise ValueError("grid_sampling must be 'per_epoch' or 'per_sample'")
         if config.grid_sampling == "per_sample" and not config.use_grid:
             raise ValueError("grid_sampling 'per_sample' requires occlusion.use_grid")
+        if config.spec_weights is not None and config.grid_sampling != "per_sample":
+            raise ValueError("spec_weights requires grid_sampling 'per_sample'")
+        if config.spec_weights is not None and len(config.spec_weights) != len(
+            full_grid()
+        ):
+            raise ValueError(
+                "spec_weights must list all 12 cells "
+                "(rect, blob, band, multi x 0.1/0.3/0.5)"
+            )
         if config.loss_masked < 0:
             raise ValueError("loss_masked weight must be non-negative")
         return config
@@ -443,6 +458,7 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
                 split_manifest,
                 str(data_root),
                 spec_pool=specs,
+                spec_weights=config.spec_weights,
                 image_size=config.input_size,
                 limit=config.limit,
                 seed=config.seed + epoch,

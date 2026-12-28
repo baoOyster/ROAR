@@ -64,6 +64,7 @@ class RestorationPairDataset(Dataset[tuple[torch.Tensor, torch.Tensor, torch.Ten
         spec: MaskSpec | None = None,
         *,
         spec_pool: tuple[MaskSpec, ...] | None = None,
+        spec_weights: tuple[float, ...] | None = None,
         image_size: int = 112,
         transform: ImageTransform | None = None,
         limit: int | None = None,
@@ -79,6 +80,12 @@ class RestorationPairDataset(Dataset[tuple[torch.Tensor, torch.Tensor, torch.Ten
             raise ValueError("spec or spec_pool is required")
         if spec_pool is not None and not spec_pool:
             raise ValueError("spec_pool must not be empty")
+        if spec_weights is not None and spec_pool is None:
+            raise ValueError("spec_weights requires spec_pool")
+        if spec_weights is not None and len(spec_weights) != len(spec_pool or ()):
+            raise ValueError("spec_weights must match spec_pool length")
+        if spec_weights is not None and any(weight < 0 for weight in spec_weights):
+            raise ValueError("spec_weights must be non-negative")
 
         entries = list(manifest.entries("train"))
         if limit is not None:
@@ -92,6 +99,7 @@ class RestorationPairDataset(Dataset[tuple[torch.Tensor, torch.Tensor, torch.Ten
         self.data_root = data_root
         self.spec = spec
         self.spec_pool = spec_pool
+        self.spec_weights = spec_weights
         self.seed = seed
         self.image_size = image_size
         self.transform = transform
@@ -123,8 +131,10 @@ class RestorationPairDataset(Dataset[tuple[torch.Tensor, torch.Tensor, torch.Ten
         image = self._prepare(entry, rng)
         if self.spec_pool is None:
             spec = self.spec
-        else:
+        elif self.spec_weights is None:
             spec = self.spec_pool[rng.randrange(len(self.spec_pool))]
+        else:
+            spec = rng.choices(self.spec_pool, weights=self.spec_weights, k=1)[0]
         height, width = image.shape[:2]
         mask = occlusion_mask(
             entry.image,

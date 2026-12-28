@@ -1,0 +1,65 @@
+# ROAR v3 retrain with Telea-prefilled inputs (protocol v1.6).
+# Changes vs configs/train/roar_v2_telea.yaml (20.39% macro restored EER):
+#   - occlusion.spec_weights: hard cells oversampled per-sample
+#     (severity 0.5 x3, severity 0.3 x1.5, severity 0.1 x1). Cell order is
+#     rect/blob/band/multi x 0.1/0.3/0.5 (full_grid()).
+#   - losses.masked: 0.3 (push supervision into the occluded region).
+#   - losses.adversarial: true -> ROAR-G; the PatchGAN discriminator (0.17M)
+#     is trained alongside and is never exported.
+#   - training.epochs_stage1: 36.
+experiment: roar_v3_telea
+split_manifest: manifests/split_vggface_ear.csv
+val_pairs: manifests/pairs_vggface_ear_val.csv
+test_pairs: manifests/pairs_vggface_ear_test.csv
+data_root: null
+output_dir: results/runs/roar_v3_telea
+
+model:
+  variant: edgeface_s_gamma_05
+  checkpoint: null
+  checkpoint_repo: baoOyster/eartrust-edgeface-s-ear
+  checkpoint_file: edgeface_s_gamma_05_ear.pt
+  checkpoint_revision: v1.0-ear
+  input_size: 112
+
+training:
+  batch_size: 64
+  device: auto
+  epochs_stage1: 36
+  epochs_stage2: 4
+  lr_stage1: 0.0002
+  lr_stage2: 0.0002
+  weight_decay: 0.0001
+  num_workers: 4
+  amp: true
+  seed: 123
+  limit: null
+  augment: true
+
+losses:
+  adversarial: true
+  visible: 1.0
+  identity: 0.5
+  masked: 0.3
+  mask: 0.5
+  severity: 0.1
+  adversarial_weight: 0.01
+
+arcface:
+  # ArcFace is not used by ROAR training; kept for config compatibility.
+  margin: 0.30
+  scale: 30.0
+
+occlusion:
+  use_grid: true
+  grid_sampling: per_sample
+  spec_weights: [1.0, 1.5, 3.0, 1.0, 1.5, 3.0, 1.0, 1.5, 3.0, 1.0, 1.5, 3.0]
+  prefill: telea
+
+validation:
+  every: 2
+  batch_size: 64
+  val_limit: null
+  all_specs: true
+
+resume: null

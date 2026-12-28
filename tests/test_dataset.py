@@ -2,6 +2,7 @@ import csv
 from pathlib import Path
 
 import numpy as np
+import pytest
 from PIL import Image
 
 from eartrust.data import (
@@ -91,6 +92,31 @@ def test_custom_transform_is_used(tmp_path: Path) -> None:
     item = dataset[0]
     assert item["image_a"].shape == (4, 5, 3)
     assert item["image_b"].shape == (4, 5, 3)
+
+
+def test_restoration_pair_spec_weights(tmp_path: Path) -> None:
+    from eartrust.data.occlusion import full_grid
+    from eartrust.data.restoration_pairs import RestorationPairDataset
+
+    manifest, _ = build(tmp_path)
+    with pytest.raises(ValueError):
+        RestorationPairDataset(
+            manifest, str(tmp_path), spec=full_grid()[0], spec_weights=(1.0,)
+        )
+    with pytest.raises(ValueError):
+        RestorationPairDataset(
+            manifest, str(tmp_path), spec_pool=full_grid(), spec_weights=(1.0,)
+        )
+    dataset = RestorationPairDataset(
+        manifest,
+        str(tmp_path),
+        spec_pool=full_grid(),
+        spec_weights=(0.0,) * 11 + (1.0,),
+    )
+    occluded, clean, mask = dataset[0]
+    assert occluded.shape == (3, 112, 112)
+    assert clean.shape == (3, 112, 112)
+    assert mask.shape == (1, 112, 112)
 
 
 def test_restoration_pair_spec_pool_and_augment(tmp_path: Path) -> None:
