@@ -360,6 +360,15 @@ def _val_metrics(
     return result
 
 
+def _write_history(output_dir: Path, history: list[dict[str, Any]]) -> None:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    temporary = output_dir / "history.json.tmp"
+    with temporary.open("w", encoding="utf-8") as handle:
+        json.dump(history, handle, indent=2, default=str)
+        handle.write("\n")
+    temporary.replace(output_dir / "history.json")
+
+
 def _save_state(
     path: Path,
     pipeline: ROARPipeline,
@@ -438,7 +447,32 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
         json.dump(asdict(config), handle, indent=2, default=str)
         handle.write("\n")
 
+    start_epoch_stage1 = 0
+    start_epoch_stage2 = 0
+    best_val = float("inf")
+    resume_state: dict[str, Any] | None = None
+    if config.resume is not None:
+        if not config.resume.is_file():
+            raise FileNotFoundError(f"resume checkpoint not found: {config.resume}")
+        resume_state = torch.load(config.resume, map_location=device)
+        pipeline.load_state_dict(resume_state["pipeline"])
+        resume_stage = int(resume_state.get("stage", 1))
+        resume_epoch = int(resume_state.get("epoch", -1))
+        best_val = float(resume_state.get("best", float("inf")))
+        if resume_stage == 1:
+            optimizer1.load_state_dict(resume_state["optimizer"])
+            start_epoch_stage1 = resume_epoch + 1
+        elif resume_stage == 2:
+            start_epoch_stage1 = config.epochs_stage1
+            start_epoch_stage2 = resume_epoch + 1
+        else:
+            raise ValueError(f"unknown stage in resume checkpoint: {resume_stage}")
+
     history: list[dict[str, Any]] = []
+    history_file = output_dir / "history.json"
+    if config.resume is not None and history_file.is_file():
+        with history_file.open(encoding="utf-8") as handle:
+            history = json.load(handle)
     val_manifest = _limit_pairs(
         load_pair_manifest(
             config.val_pairs,
@@ -450,8 +484,7 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
         config.val_limit,
     )
 
-    best_val = float("inf")
-    for epoch in range(config.epochs_stage1):
+    for epoch in range(start_epoch_stage1, config.epochs_stage1):
         if config.grid_sampling == "per_sample":
             spec_label = "per_sample"
             dataset = RestorationPairDataset(
@@ -577,6 +610,7 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
                     best_val,
                 )
         history.append(record)
+        _write_history(output_dir, history)
         summary = (
             f"stage1 epoch {epoch + 1}/{config.epochs_stage1} "
             f"grid={config.grid_sampling} "
@@ -599,7 +633,9 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
             lr=config.lr_stage2,
             weight_decay=config.weight_decay,
         )
-        for epoch in range(config.epochs_stage2):
+        if resume_state is not None and resume_state.get("stage") == 2:
+            optimizer2.load_state_dict(resume_state["optimizer"])
+        for epoch in range(start_epoch_stage2, config.epochs_stage2):
             spec = _epoch_spec(config, specs, epoch, random.Random(config.seed + 1000 + epoch))
             dataset = RestorationPairDataset(
                 split_manifest,
@@ -689,6 +725,7 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
                 "gate_loss": gate_loss_total / max(count, 1),
             }
             history.append(record2)
+            _write_history(output_dir, history)
             print(f"stage2 epoch {epoch + 1}/{config.epochs_stage2} gate_loss={record2['gate_loss']:.4f}")
             _save_state(output_dir / "last_state.pt", pipeline, 2, epoch, optimizer2, float("inf"))
 
@@ -740,6 +777,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--num-workers", type=int, default=None)
     parser.add_argument("--device", type=str, default=None)
     parser.add_argument("--output-dir", type=Path, default=None)
+    parser.add_argument("--resume", type=Path, default=None)
     args = parser.parse_args(argv)
 
     config = ROARTrainConfig.from_yaml(args.config)
@@ -760,6 +798,8 @@ def main(argv: list[str] | None = None) -> int:
         overrides["device"] = args.device
     if args.output_dir is not None:
         overrides["output_dir"] = _resolve(args.output_dir)
+    if args.resume is not None:
+        overrides["resume"] = _resolve(args.resume)
     if overrides:
         config = replace(config, **overrides)
 
