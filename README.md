@@ -149,8 +149,9 @@ benchmark owner.
 
 See [`docs/finetune_edgeface_ear.md`](docs/finetune_edgeface_ear.md) for the
 EdgeFace-S ear adaptation workflow, Colab/Drive setup, checkpoint upload, and E0
-rerun. The zero-shot verifier failed E0; do not start E1/ROAR until the
-fine-tuned verifier passes the E0 gate.
+rerun. The zero-shot verifier failed E0 (45.9% EER); the fine-tuned verifier
+(`v1.0-ear`) passed the gate (13.98% EER, 95% CI 11.25-16.81%) and is frozen
+for E1/ROAR runs.
 
 ## Planned experiment order
 

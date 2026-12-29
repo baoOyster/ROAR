@@ -1,4 +1,16 @@
-# Evaluation Protocol (v1.6)
+# Evaluation Protocol (v1.7)
+
+Version 1.7 (2026-12-29). Supersedes v1.6. The ear-adapted E0 rerun that v1.6
+permitted has been completed and passed the v1.5 gate: EdgeFace-S fine-tuned on
+the 510 train identities (checkpoint tag `v1.0-ear` of the private repo
+`baoOyster/eartrust-edgeface-s-ear`) reaches a clean test EER of 13.98% (95%
+identity-bootstrap CI 11.25-16.81%, ROC-AUC 0.930), versus 45.9% zero-shot.
+The frozen `v1.0-ear` verifier was used for the E1-E4 and ROAR evaluations whose
+rows are committed in `results/tables/` (e1_masked, e2_inpaint_telea,
+e3_e4_from_roar_scores, roar_v1_test, roar_v1_earvn, roar_v1_transfer_vgg16,
+roar_v1_hybrid_telea, baseline_vgg16_test); v1.6's statement that no E1-E5 run
+had been performed is overtaken by these runs. No threshold, split, or gate
+changed in this version.
 
 Version 1.6 (2026-12-14). Supersedes v1.5. The zero-shot EdgeFace-S verifier
 failed E0 (EER 0.459, 95% CI 0.436-0.486). v1.6 permits domain adaptation of the
@@ -30,8 +42,9 @@ published 600/60 split; its crops are smaller (median shorter side about 29 px
 train / 31 px test), so the quality controls in section 5.1 are mandatory.
 v1.0-v1.2 remain in git history.
 
-Status: frozen for the E0 rerun with an ear-adapted verifier. Any change requires
-a version bump and a rerun of every affected experiment (see section 12).
+Status: E0 rerun passed with the frozen v1.0-ear verifier; E1-E4 and ROAR
+evaluations are recorded in results/tables/. Any change requires a version bump
+and a rerun of every affected experiment (see section 12).
 
 ## 1. Scope
 
@@ -306,6 +319,11 @@ a version bump and a rerun of every affected experiment (see section 12).
 
 - v1.0-v1.2 were superseded before the first E0 run; no experiments were run
   under any of them, so no reruns are required. They remain in git history.
+- v1.7 records the completed ear-adapted E0 rerun (v1.0-ear, test EER 13.98%,
+  CI 11.25-16.81%, gate passed) and supersedes the v1.6 claim that no E1-E5 run
+  had been performed; the E1-E4 and ROAR runs were executed with the frozen
+  v1.0-ear verifier and their table rows are committed. No thresholds or splits
+  changed.
 - v1.6 permits ear-domain fine-tuning of the primary verifier after zero-shot
   EdgeFace-S failed E0. The verifier is frozen after fine-tuning; E0 must be
   rerun and must pass the v1.5 gate before E1.

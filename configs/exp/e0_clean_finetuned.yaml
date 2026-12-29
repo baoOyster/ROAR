@@ -9,8 +9,8 @@ model:
   checkpoint: null
   checkpoint_repo: baoOyster/eartrust-edgeface-s-ear
   checkpoint_file: edgeface_s_gamma_05_ear.pt
-  # Use a tag/commit after the first upload, e.g. v1.0-ear.
-  checkpoint_revision: main
+  # First upload tag; keep in sync with e1_masked.yaml / roar_v1_test.yaml.
+  checkpoint_revision: v1.0-ear
   input_size: 112
   batch_size: 32
   device: auto
