@@ -62,6 +62,7 @@ class FinetuneConfig:
     resume: Path | None
     device: str = "auto"
     train_transform: str | None = None
+    early_stopping_patience: int | None = None
 
     @classmethod
     def from_yaml(cls, path: str | Path) -> FinetuneConfig:
@@ -98,6 +99,11 @@ class FinetuneConfig:
                 val_limit=_optional_int(validation.get("limit")),
                 resume=_resolve_optional(data.get("resume")),
                 train_transform=training.get("train_transform"),
+                early_stopping_patience=(
+                    None
+                    if training.get("early_stopping_patience") is None
+                    else int(training["early_stopping_patience"])
+                ),
             )
         except KeyError as exc:
             raise ValueError(f"missing config key: {exc}") from exc
@@ -115,6 +121,8 @@ class FinetuneConfig:
                 f"unknown train transform {config.train_transform!r}; "
                 f"expected one of {sorted(TRAIN_TRANSFORMS)}"
             )
+        if config.early_stopping_patience is not None and config.early_stopping_patience <= 0:
+            raise ValueError("early_stopping_patience must be positive")
         return config
 
 
@@ -134,6 +142,29 @@ def _optional_int(value: Any) -> int | None:
     if result <= 0:
         raise ValueError("limit must be positive")
     return result
+
+
+def _evals_without_improvement(history: list[dict[str, Any]]) -> int:
+    """Count validation checks since the best val EER (for resume)."""
+    best = float("inf")
+    count = 0
+    for row in history:
+        eer = row.get("val_eer")
+        if eer is None:
+            continue
+        if float(eer) < best:
+            best = float(eer)
+            count = 0
+        else:
+            count += 1
+    return count
+
+
+def _best_epoch(history: list[dict[str, Any]]) -> int | None:
+    rows = [row for row in history if row.get("val_eer") is not None]
+    if not rows:
+        return None
+    return int(min(rows, key=lambda row: float(row["val_eer"]))["epoch"]) + 1
 
 
 def _resolve_data_root(config: FinetuneConfig) -> Path:
@@ -364,6 +395,34 @@ def train_finetune(config: FinetuneConfig) -> dict[str, Any]:
         json.dump(asdict(config), handle, indent=2, default=str)
         handle.write("\n")
 
+    evals_without_improvement = _evals_without_improvement(history)
+    stopped_early = False
+    metrics: dict[str, Any] = {
+        "experiment": config.experiment,
+        "best_val_eer": best_val_eer,
+        "best_epoch": _best_epoch(history),
+        "epochs": config.epochs,
+        "completed_epochs": len(history),
+        "early_stopped": stopped_early,
+        "history": history,
+        "device": str(device),
+        "num_identities": train_dataset.num_identities,
+        "num_train_images": len(train_dataset),
+    }
+
+    if (
+        config.early_stopping_patience is not None
+        and evals_without_improvement >= config.early_stopping_patience
+    ):
+        stopped_early = True
+        metrics["early_stopped"] = True
+        print(
+            "early stopping condition already met "
+            f"({evals_without_improvement} validation checks without improvement); "
+            "nothing to train"
+        )
+        return metrics
+
     for epoch in range(start_epoch, config.epochs):
         epoch_started = time.perf_counter()
         model.train()
@@ -401,13 +460,14 @@ def train_finetune(config: FinetuneConfig) -> dict[str, Any]:
             )
             record["val_eer"] = val_metrics["eer"]
             record["val_roc_auc"] = val_metrics["roc_auc"]
-            if val_metrics["eer"] < best_val_eer:
+            improved = val_metrics["eer"] < best_val_eer
+            if improved:
                 best_val_eer = val_metrics["eer"]
                 torch.save(
                     model.backbone.state_dict(),
                     output_dir / "best_backbone.pt",
                 )
-                best_val_eer = min(best_val_eer, val_metrics["eer"])
+            evals_without_improvement = 0 if improved else evals_without_improvement + 1
         history.append(record)
         print(
             f"epoch {epoch + 1}/{config.epochs} "
@@ -428,17 +488,28 @@ def train_finetune(config: FinetuneConfig) -> dict[str, Any]:
             loader_generator,
         )
         # Rewrite after every epoch so a disconnect never loses the history.
-        metrics = {
-            "experiment": config.experiment,
-            "best_val_eer": best_val_eer,
-            "epochs": config.epochs,
-            "completed_epochs": len(history),
-            "history": history,
-            "device": str(device),
-            "num_identities": train_dataset.num_identities,
-            "num_train_images": len(train_dataset),
-        }
+        should_stop = (
+            config.early_stopping_patience is not None
+            and evals_without_improvement >= config.early_stopping_patience
+        )
+        if should_stop:
+            stopped_early = True
+        metrics.update(
+            {
+                "best_val_eer": best_val_eer,
+                "best_epoch": _best_epoch(history),
+                "completed_epochs": len(history),
+                "early_stopped": stopped_early,
+                "history": history,
+            }
+        )
         _write_metrics(output_dir / "metrics.json", metrics)
+        if should_stop:
+            print(
+                f"early stopping at epoch {epoch + 1}: no val EER improvement for "
+                f"{evals_without_improvement} validation checks"
+            )
+            break
 
     return metrics
 
