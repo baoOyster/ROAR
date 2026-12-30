@@ -1,0 +1,50 @@
+# v1.4-ear candidate (protocol v1.10): EdgeFace-M backbone, v13 recipe and data.
+#
+# Identical to finetune_edgeface_ear_v13.yaml except the backbone:
+# edgeface_s_gamma_05 -> edgeface_m_gamma_06 (4.58M params, 1.03 GFLOPs at
+# 112x112). The upstream checkpoint Idiap/EdgeFace-M-GAMMA is gated: the
+# training account must have accepted the license and HF_TOKEN must be set
+# (notebook 32 sets it before training). Deployment stays an E5 measurement:
+# S and M are both exported to TFLite INT8 and compared on the Pi Pareto curve
+# before either replaces v1.0-ear.
+experiment: finetune_edgeface_ear_v13m
+split_manifest: manifests/split_vggface_ear.csv
+extra_train_manifests:
+  - manifests/split_earvn1.csv
+  - manifests/split_uerc2023.csv
+val_pairs: manifests/pairs_vggface_ear_val.csv
+data_root: null
+output_dir: results/runs/finetune_edgeface_ear_v13m
+
+model:
+  variant: edgeface_m_gamma_06
+  # null: start from the upstream face-pretrained EdgeFace-M checkpoint.
+  checkpoint: null
+  embedding_dim: 512
+  input_size: 112
+  embedding_dropout: 0.0
+
+training:
+  epochs: 20
+  batch_size: 64
+  lr: 0.0001
+  weight_decay: 0.05
+  num_workers: 2
+  amp: true
+  seed: 42
+  device: auto
+  limit: null
+  train_transform: default
+  early_stopping_patience: 4
+  label_smoothing: 0.0
+
+arcface:
+  margin: 0.30
+  scale: 30.0
+
+validation:
+  every: 1
+  batch_size: 64
+  limit: null
+
+resume: null

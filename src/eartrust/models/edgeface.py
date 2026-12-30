@@ -16,6 +16,8 @@ EDGEFACE_HF_REPOS = {
     "edgeface_base": "Idiap/EdgeFace-Base",
     "edgeface_xxs": "Idiap/EdgeFace-XXS",
     "edgeface_s_gamma_05": "Idiap/EdgeFace-S-GAMMA",
+    # Gated repo: requires HF_TOKEN with the license accepted on the HF page.
+    "edgeface_m_gamma_06": "Idiap/EdgeFace-M-GAMMA",
 }
 
 
