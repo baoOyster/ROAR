@@ -67,12 +67,16 @@ class FinetuneModel(nn.Module):
         input_size: int = 112,
         margin: float = 0.30,
         scale: float = 30.0,
+        embedding_dropout: float = 0.0,
     ) -> None:
         super().__init__()
         if input_size <= 0:
             raise ValueError("input_size must be positive")
+        if not 0.0 <= embedding_dropout < 1.0:
+            raise ValueError("embedding_dropout must be in [0, 1)")
         self.backbone = backbone
         self.input_size = input_size
+        self.dropout = nn.Dropout(p=embedding_dropout)
         self.arcface = ArcMarginProduct(
             embedding_dim=embedding_dim,
             num_classes=num_classes,
@@ -90,6 +94,7 @@ class FinetuneModel(nn.Module):
             embeddings = embeddings[0]
         if embeddings.ndim != 2:
             raise ValueError("backbone must return (B, D) embeddings")
+        embeddings = self.dropout(embeddings)
         return F.normalize(embeddings, dim=1)
 
     def forward(self, images: Tensor, labels: Tensor) -> Tensor:

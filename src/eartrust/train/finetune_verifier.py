@@ -22,7 +22,9 @@ from torch.utils.data import DataLoader
 
 from eartrust.data.identity_dataset import TRAIN_TRANSFORMS, EarIdentityDataset
 from eartrust.data.manifest import (
+    ImageEntry,
     PairManifest,
+    SplitManifest,
     load_pair_manifest,
     load_split_manifest,
     resolve_image,
@@ -63,6 +65,9 @@ class FinetuneConfig:
     device: str = "auto"
     train_transform: str | None = None
     early_stopping_patience: int | None = None
+    embedding_dropout: float = 0.0
+    label_smoothing: float = 0.0
+    extra_train_manifests: tuple[Path, ...] = ()
 
     @classmethod
     def from_yaml(cls, path: str | Path) -> FinetuneConfig:
@@ -83,6 +88,7 @@ class FinetuneConfig:
                 initial_checkpoint=_resolve_optional(model.get("checkpoint")),
                 embedding_dim=int(model.get("embedding_dim", 512)),
                 input_size=int(model.get("input_size", 112)),
+                embedding_dropout=float(model.get("embedding_dropout", 0.0)),
                 epochs=int(training.get("epochs", 12)),
                 batch_size=int(training.get("batch_size", 32)),
                 lr=float(training.get("lr", 1e-4)),
@@ -93,6 +99,7 @@ class FinetuneConfig:
                 device=str(training.get("device", "auto")),
                 margin=float(arcface.get("margin", 0.30)),
                 scale=float(arcface.get("scale", 30.0)),
+                label_smoothing=float(training.get("label_smoothing", 0.0)),
                 val_every=int(validation.get("every", 1)),
                 val_batch_size=int(validation.get("batch_size", 64)),
                 limit=_optional_int(training.get("limit")),
@@ -104,6 +111,7 @@ class FinetuneConfig:
                     if training.get("early_stopping_patience") is None
                     else int(training["early_stopping_patience"])
                 ),
+                extra_train_manifests=_resolve_manifest_list(data.get("extra_train_manifests")),
             )
         except KeyError as exc:
             raise ValueError(f"missing config key: {exc}") from exc
@@ -123,6 +131,10 @@ class FinetuneConfig:
             )
         if config.early_stopping_patience is not None and config.early_stopping_patience <= 0:
             raise ValueError("early_stopping_patience must be positive")
+        if not 0.0 <= config.embedding_dropout < 1.0:
+            raise ValueError("embedding_dropout must be in [0, 1)")
+        if not 0.0 <= config.label_smoothing < 1.0:
+            raise ValueError("label_smoothing must be in [0, 1)")
         return config
 
 
@@ -133,6 +145,45 @@ def _resolve(path: str | Path) -> Path:
 
 def _resolve_optional(path: Any) -> Path | None:
     return None if path is None else _resolve(path)
+
+
+def _resolve_manifest_list(value: Any) -> tuple[Path, ...]:
+    if value is None:
+        return ()
+    if isinstance(value, (str, Path)):
+        raise TypeError("extra_train_manifests must be a list of manifest paths")
+    return tuple(_resolve(item) for item in value)
+
+
+def _manifest_prefix(path: Path) -> str:
+    return Path(path).stem.removeprefix("split_")
+
+
+def _combine_train_manifests(
+    manifests: list[SplitManifest],
+    prefixes: list[str],
+) -> SplitManifest:
+    """Union the train splits of several manifests, prefixing identities."""
+    entries: list[ImageEntry] = []
+    by_image: dict[str, ImageEntry] = {}
+    for manifest, prefix in zip(manifests, prefixes, strict=True):
+        for entry in manifest.entries("train"):
+            renamed = ImageEntry(entry.image, f"{prefix}:{entry.identity}", "train")
+            if renamed.image in by_image:
+                raise ValueError(f"duplicate train image across manifests: {renamed.image!r}")
+            entries.append(renamed)
+            by_image[renamed.image] = renamed
+    images = tuple(entries)
+    return SplitManifest(
+        images=images,
+        by_image=by_image,
+        by_split={"train": images, "val": (), "test": ()},
+        identities={
+            "train": frozenset(entry.identity for entry in images),
+            "val": frozenset(),
+            "test": frozenset(),
+        },
+    )
 
 
 def _optional_int(value: Any) -> int | None:
@@ -297,8 +348,18 @@ def train_finetune(config: FinetuneConfig) -> dict[str, Any]:
     _seed_everything(config.seed)
 
     split_manifest = load_split_manifest(config.split_manifest)
+    train_manifests = [split_manifest]
+    train_prefixes = [_manifest_prefix(config.split_manifest)]
+    for extra in config.extra_train_manifests:
+        train_manifests.append(load_split_manifest(extra))
+        train_prefixes.append(_manifest_prefix(extra))
+    train_manifest = (
+        split_manifest
+        if len(train_manifests) == 1
+        else _combine_train_manifests(train_manifests, train_prefixes)
+    )
     train_dataset = EarIdentityDataset(
-        split_manifest,
+        train_manifest,
         data_root,
         image_size=config.input_size,
         transform=None,
@@ -339,8 +400,9 @@ def train_finetune(config: FinetuneConfig) -> dict[str, Any]:
         input_size=config.input_size,
         margin=config.margin,
         scale=config.scale,
+        embedding_dropout=config.embedding_dropout,
     ).to(device)
-    criterion = nn.CrossEntropyLoss()
+    criterion = nn.CrossEntropyLoss(label_smoothing=config.label_smoothing)
     optimizer = torch.optim.AdamW(
         model.parameters(),
         lr=config.lr,

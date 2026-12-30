@@ -1,4 +1,17 @@
-# Evaluation Protocol (v1.7)
+# Evaluation Protocol (v1.8)
+
+Version 1.8 (2026-12-30). Supersedes v1.7. Permits a second fine-tuning attempt
+for the primary verifier, candidate tag `v1.2-ear`: EdgeFace-S on the union of
+the VGGFace-Ear train split (510 identities, 191,389 images) and the EarVN1.0
+train split (114 identities, 19,685 images) -- 624 identities, all
+identity-disjoint from every validation and test split. EarVN1.0 validation and
+test identities remain external stress data and are never used for training,
+early stopping, checkpoint selection, or thresholds. The recipe adds embedding
+dropout 0.3, label smoothing 0.1, and early stopping (patience 4) on the
+VGGFace-Ear validation pairs; the best checkpoint is still selected on
+VGGFace-Ear validation identities. v1.7's frozen `v1.0-ear` remains the
+verifier for all committed E1-E4 and ROAR results until `v1.2-ear` passes E0
+and E1-E4/ROAR are rerun. No threshold, split, or gate changed.
 
 Version 1.7 (2026-12-29). Supersedes v1.6. The ear-adapted E0 rerun that v1.6
 permitted has been completed and passed the v1.5 gate: EdgeFace-S fine-tuned on
@@ -43,8 +56,10 @@ train / 31 px test), so the quality controls in section 5.1 are mandatory.
 v1.0-v1.2 remain in git history.
 
 Status: E0 rerun passed with the frozen v1.0-ear verifier; E1-E4 and ROAR
-evaluations are recorded in results/tables/. Any change requires a version bump
-and a rerun of every affected experiment (see section 12).
+evaluations are recorded in results/tables/. The v1.2-ear fine-tuning (v1.8) is
+in progress; v1.0-ear stays frozen for the committed results until v1.2-ear
+passes E0 and the affected experiments are rerun. Any change requires a version
+bump and a rerun of every affected experiment (see section 12).
 
 ## 1. Scope
 
@@ -61,7 +76,7 @@ and a rerun of every affected experiment (see section 12).
 | Dataset | Role | Rules |
 |---|---|---|
 | VGGFace-Ear | Primary development, validation, and test set | Published 600/60 identity-disjoint cropped set (234,651 JPEGs in the release); carve validation from the 600 train identities. The CSVs are detection metadata, not an image list. |
-| EarVN1.0 | External unconstrained stress test (low-resolution tail) | Identity-disjoint 70/15/15; separate tables; not used for the primary claim. |
+| EarVN1.0 | External unconstrained stress test (low-resolution tail) | Identity-disjoint 70/15/15; separate tables; not used for the primary claim. Under v1.8 the train split may join verifier fine-tuning; val/test stay external only. |
 | AWE for Segmentation | Train ear segmentation | 1,000 images with binary masks; use its 750/250 train/test split. |
 | rpi_capture (phone) | Qualitative + cross-device check | Not part of the main test set unless protocol v2 says so. |
 
@@ -217,7 +232,8 @@ and a rerun of every affected experiment (see section 12).
 - Primary verifier: EdgeFace-S fine-tuned on the train identities of VGGFace-Ear,
   checkpoint selected on validation identities, then frozen. Embedding is
   L2-normalized and similarity is cosine. The zero-shot EdgeFace-S result is
-  reported separately as a failed baseline.
+  reported separately as a failed baseline. Under v1.8 the train set may also
+  include the EarVN1.0 train split; validation remains VGGFace-Ear.
 - The fine-tuning split is identity-disjoint from validation and test. Test
   identities are never used for training, early stopping, threshold selection, or
   checkpoint selection.
