@@ -1,4 +1,24 @@
-# Evaluation Protocol (v1.8)
+# Evaluation Protocol (v1.9)
+
+Version 1.9 (2026-12-30). Supersedes v1.8. The v1.8 candidate (`v1.2-ear`,
+recipe: EarVN1.0 train + embedding dropout 0.3 + label smoothing 0.1) was
+trained to completion; its best checkpoint reached val EER 0.1311 on the
+VGGFace-Ear validation pairs, worse than the no-frills run (val EER 0.1227 at
+epoch 3), so it is not promoted and no `v1.2-ear` tag was published. v1.9
+permits a third fine-tuning attempt, candidate tag `v1.3-ear`: EdgeFace-S on
+the union of the VGGFace-Ear train split (510 identities, 191,389 images), the
+EarVN1.0 train split (114 identities, 19,685 images), and the UERC 2023
+non-VGGFace corpus (section 3.4), recipe lr 1e-4, weight decay 0.05, ArcFace
+m=0.30/s=30, default augmentation (no flip), batch 64, 20 epochs max, early
+stopping (patience 4) on the VGGFace-Ear validation pairs. The UERC 2023
+archive bundles the full VGGFace-Ear corpus (234,651 images, all 660
+identities including the 60 test identities): every image whose SHA-256
+matches a VGGFace-Ear or EarVN1.0 manifest entry is excluded before training
+(`scripts/audit_uerc2023.py`), and residual identity-level overlap across
+datasets cannot be ruled out and must be disclosed in the paper. v1.8's frozen
+`v1.0-ear` remains the verifier for all committed E1-E4 and ROAR results until
+`v1.3-ear` passes E0 and E1-E4/ROAR are rerun. No threshold, split, or gate
+changed.
 
 Version 1.8 (2026-12-30). Supersedes v1.7. Permits a second fine-tuning attempt
 for the primary verifier, candidate tag `v1.2-ear`: EdgeFace-S on the union of
@@ -56,8 +76,10 @@ train / 31 px test), so the quality controls in section 5.1 are mandatory.
 v1.0-v1.2 remain in git history.
 
 Status: E0 rerun passed with the frozen v1.0-ear verifier; E1-E4 and ROAR
-evaluations are recorded in results/tables/. The v1.2-ear fine-tuning (v1.8) is
-in progress; v1.0-ear stays frozen for the committed results until v1.2-ear
+evaluations are recorded in results/tables/. The v1.8 candidate (`v1.2-ear`)
+was trained and not promoted (val EER 0.1311 vs 0.1227 of the no-frills run).
+The v1.9 candidate (`v1.3-ear`, UERC 2023 + EarVN1.0 train data) is in
+progress; v1.0-ear stays frozen for the committed results until a candidate
 passes E0 and the affected experiments are rerun. Any change requires a version
 bump and a rerun of every affected experiment (see section 12).
 
@@ -77,6 +99,7 @@ bump and a rerun of every affected experiment (see section 12).
 |---|---|---|
 | VGGFace-Ear | Primary development, validation, and test set | Published 600/60 identity-disjoint cropped set (234,651 JPEGs in the release); carve validation from the 600 train identities. The CSVs are detection metadata, not an image list. |
 | EarVN1.0 | External unconstrained stress test (low-resolution tail) | Identity-disjoint 70/15/15; separate tables; not used for the primary claim. Under v1.8 the train split may join verifier fine-tuning; val/test stay external only. |
+| UERC 2023 (non-VGGFace corpus) | Additional fine-tuning identities (train-only, v1.9) | Never used for validation, early stopping, thresholds, or testing; VGGFace-Ear portion excluded by SHA-256; see section 3.4. |
 | AWE for Segmentation | Train ear segmentation | 1,000 images with binary masks; use its 750/250 train/test split. |
 | rpi_capture (phone) | Qualitative + cross-device check | Not part of the main test set unless protocol v2 says so. |
 
@@ -138,6 +161,27 @@ bump and a rerun of every affected experiment (see section 12).
   validation, 15% test in permuted order (about 114 / 25 / 25 identities).
 - Never pool EarVN1.0 pairs with VGGFace-Ear pairs. Report the two datasets in
   separate tables.
+
+### UERC 2023 (additional training identities, v1.9)
+
+- Source: UERC 2023 starter kit. The archive bundles the UERC 2017/2019 web
+  images (~14,004 images, ~650 identities) with the full VGGFace-Ear corpus
+  (234,651 images, all 660 identities, including the 60 test identities).
+- Only the UERC 2017/2019 corpus may join fine-tuning, as train-only
+  identities. Its images are never used for validation, early stopping,
+  checkpoint selection, thresholds, or any test.
+- Exclusion: an image is excluded iff its SHA-256 matches an image listed in
+  `manifests/split_vggface_ear.csv` or `manifests/split_earvn1.csv` (any
+  split). Identities left with fewer than 2 images are dropped. The audit is
+  `scripts/audit_uerc2023.py`; the recorded counts and the manifest SHA-256 go
+  into the run metadata.
+- Manifest: `manifests/split_uerc2023.csv` (columns `image,identity,split`,
+  all rows `train`), committed and frozen at first use.
+- The UERC 2023/2026 official test sets are never used.
+- Residual risk: identity-level overlap between the UERC web corpus and
+  VGGFace-Ear/EarVN1.0 identities that appears through different images cannot
+  be fully audited; the paper must disclose this limitation.
+- License: Joint UERC Dataset Agreement (research only); no redistribution.
 
 ### AWE for Segmentation
 
@@ -233,7 +277,9 @@ bump and a rerun of every affected experiment (see section 12).
   checkpoint selected on validation identities, then frozen. Embedding is
   L2-normalized and similarity is cosine. The zero-shot EdgeFace-S result is
   reported separately as a failed baseline. Under v1.8 the train set may also
-  include the EarVN1.0 train split; validation remains VGGFace-Ear.
+  include the EarVN1.0 train split; under v1.9 it may also include the UERC
+  2023 non-VGGFace corpus (section 3.4). Validation, early stopping, and
+  checkpoint selection remain VGGFace-Ear.
 - The fine-tuning split is identity-disjoint from validation and test. Test
   identities are never used for training, early stopping, threshold selection, or
   checkpoint selection.
@@ -333,6 +379,10 @@ bump and a rerun of every affected experiment (see section 12).
 
 ## 12. Change control
 
+- v1.9 permits the third fine-tuning attempt (candidate `v1.3-ear`) with the
+  UERC 2023 non-VGGFace corpus and the EarVN1.0 train split after the v1.8
+  candidate (`v1.2-ear`) failed to beat the no-frills run on val EER. No
+  thresholds, splits, or gates changed.
 - v1.0-v1.2 were superseded before the first E0 run; no experiments were run
   under any of them, so no reruns are required. They remain in git history.
 - v1.7 records the completed ear-adapted E0 rerun (v1.0-ear, test EER 13.98%,

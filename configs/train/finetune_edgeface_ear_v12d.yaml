@@ -1,0 +1,60 @@
+# v1.3-ear candidate (protocol v1.9): pooled identity data, v12b recipe.
+#
+# History:
+# - v12b (lr 1e-4, 20 epochs, no flip, 510 identities): best val EER 0.1227
+#   at epoch 3, then overfit (val EER 0.1503 at epoch 20).
+# - v12c (EarVN1.0 train + embedding dropout 0.3 + label smoothing 0.1):
+#   best val EER 0.1311 -- worse than v12b, not promoted.
+#
+# This run keeps the v12b recipe and changes only the data: the train set is
+# the union of the VGGFace-Ear train split (510 identities, 191,389 images),
+# the EarVN1.0 train split (114 identities, 19,685 images), and the UERC 2023
+# non-VGGFace corpus (up to ~650 identities, ~14,004 images; see
+# scripts/audit_uerc2023.py). The UERC 2023 archive bundles the full
+# VGGFace-Ear corpus including the 60 test identities: every image whose
+# SHA-256 matches a VGGFace-Ear or EarVN1.0 manifest entry is excluded by the
+# audit script before this config may run. Validation, early stopping, and
+# checkpoint selection stay on the VGGFace-Ear 90 validation identities.
+#
+# Candidate tag: v1.3-ear.
+experiment: finetune_edgeface_ear_v12d
+split_manifest: manifests/split_vggface_ear.csv
+extra_train_manifests:
+  - manifests/split_earvn1.csv
+  - manifests/split_uerc2023.csv
+val_pairs: manifests/pairs_vggface_ear_val.csv
+data_root: null
+output_dir: results/runs/finetune_edgeface_ear_v12d
+
+model:
+  variant: edgeface_s_gamma_05
+  # null: start from the upstream face-pretrained EdgeFace-S checkpoint.
+  checkpoint: null
+  embedding_dim: 512
+  input_size: 112
+  embedding_dropout: 0.0
+
+training:
+  epochs: 20
+  batch_size: 64
+  lr: 0.0001
+  weight_decay: 0.05
+  num_workers: 2
+  amp: true
+  seed: 42
+  device: auto
+  limit: null
+  train_transform: default
+  early_stopping_patience: 4
+  label_smoothing: 0.0
+
+arcface:
+  margin: 0.30
+  scale: 30.0
+
+validation:
+  every: 1
+  batch_size: 64
+  limit: null
+
+resume: null
