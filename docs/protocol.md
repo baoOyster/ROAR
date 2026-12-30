@@ -184,7 +184,10 @@ bump and a rerun of every affected experiment (see section 12).
   split) is excluded. Identities left with fewer than 2 images are dropped.
   Audited result (2026-12-30): 14,004 PNGs scanned, 2 intra-corpus duplicates
   dropped, manifest holds 14,002 images of 650 identities; manifest SHA-256
-  `d2f3349cfee1657223c94ffab77fdafc8dd7696e91fb354e1a2f214d77f768c5`.
+  `d2f3349cfee1657223c94ffab77fdafc8dd7696e91fb354e1a2f214d77f768c5`. The
+  committed manifest was generated with the extension filter on the local
+  machine, where the VGGFace-Ear/EarVN1.0 images are absent; the SHA-256
+  cross-check applies wherever those reference images are present.
 - Manifest: `manifests/split_uerc2023.csv` (columns `image,identity,split`,
   all rows `train`), committed and frozen at first use.
 - The UERC 2023/2026 official test sets are never used.
