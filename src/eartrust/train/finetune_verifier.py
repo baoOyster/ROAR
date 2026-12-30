@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import time
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,7 @@ import yaml
 from torch import nn
 from torch.utils.data import DataLoader
 
-from eartrust.data.identity_dataset import EarIdentityDataset
+from eartrust.data.identity_dataset import TRAIN_TRANSFORMS, EarIdentityDataset
 from eartrust.data.manifest import (
     PairManifest,
     load_pair_manifest,
@@ -60,6 +61,7 @@ class FinetuneConfig:
     val_limit: int | None
     resume: Path | None
     device: str = "auto"
+    train_transform: str | None = None
 
     @classmethod
     def from_yaml(cls, path: str | Path) -> FinetuneConfig:
@@ -95,6 +97,7 @@ class FinetuneConfig:
                 limit=_optional_int(training.get("limit")),
                 val_limit=_optional_int(validation.get("limit")),
                 resume=_resolve_optional(data.get("resume")),
+                train_transform=training.get("train_transform"),
             )
         except KeyError as exc:
             raise ValueError(f"missing config key: {exc}") from exc
@@ -107,6 +110,11 @@ class FinetuneConfig:
             raise ValueError("validation every/batch_size must be positive")
         if config.input_size <= 0 or config.embedding_dim <= 0:
             raise ValueError("input_size and embedding_dim must be positive")
+        if config.train_transform is not None and config.train_transform not in TRAIN_TRANSFORMS:
+            raise ValueError(
+                f"unknown train transform {config.train_transform!r}; "
+                f"expected one of {sorted(TRAIN_TRANSFORMS)}"
+            )
         return config
 
 
@@ -217,6 +225,9 @@ def _save_state(
     optimizer: torch.optim.Optimizer,
     epoch: int,
     best_val_eer: float,
+    scheduler: torch.optim.lr_scheduler.LRScheduler,
+    history: list[dict[str, Any]],
+    loader_generator: torch.Generator,
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.save(
@@ -224,11 +235,29 @@ def _save_state(
             "backbone": model.backbone.state_dict(),
             "arcface": model.arcface.state_dict(),
             "optimizer": optimizer.state_dict(),
+            "scheduler": scheduler.state_dict(),
+            "history": history,
+            "loader_rng": loader_generator.get_state(),
+            # torchvision transforms draw from the global torch RNG, so it
+            # must be restored too for augmentations to replay exactly.
+            "torch_rng": torch.get_rng_state(),
+            "python_rng": random.getstate(),
+            # lr for the next epoch: ``scheduler.load_state_dict`` restores the
+            # schedule's position but not the optimizer's lr, so it is set
+            # explicitly on resume.
+            "next_lr": optimizer.param_groups[0]["lr"],
             "epoch": epoch,
             "best_val_eer": best_val_eer,
         },
         path,
     )
+
+
+def _write_metrics(path: Path, metrics: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as handle:
+        json.dump(metrics, handle, indent=2)
+        handle.write("\n")
 
 
 def train_finetune(config: FinetuneConfig) -> dict[str, Any]:
@@ -244,7 +273,9 @@ def train_finetune(config: FinetuneConfig) -> dict[str, Any]:
         transform=None,
         limit=config.limit,
         seed=config.seed,
+        train_transform=config.train_transform,
     )
+    loader_generator = torch.Generator().manual_seed(config.seed)
     loader = DataLoader(
         train_dataset,
         batch_size=config.batch_size,
@@ -253,7 +284,7 @@ def train_finetune(config: FinetuneConfig) -> dict[str, Any]:
         pin_memory=device.type == "cuda",
         drop_last=len(train_dataset) >= config.batch_size,
         persistent_workers=config.num_workers > 0,
-        generator=torch.Generator().manual_seed(config.seed),
+        generator=loader_generator,
     )
 
     val_manifest = load_pair_manifest(
@@ -293,8 +324,19 @@ def train_finetune(config: FinetuneConfig) -> dict[str, Any]:
 
     start_epoch = 0
     best_val_eer = float("inf")
+    history: list[dict[str, Any]] = []
     if config.resume is not None:
         state = torch.load(config.resume, map_location="cpu", weights_only=True)
+        start_epoch = int(state["epoch"]) + 1
+        if "history" in state:
+            # The checkpoint is the source of truth for completed epochs.
+            history = [row for row in state["history"] if int(row["epoch"]) < start_epoch]
+        if "loader_rng" in state:
+            loader_generator.set_state(state["loader_rng"])
+        if "torch_rng" in state:
+            torch.set_rng_state(state["torch_rng"])
+        if "python_rng" in state:
+            random.setstate(state["python_rng"])
         model.backbone.load_state_dict(state["backbone"])
         model.arcface.load_state_dict(state["arcface"])
         optimizer.load_state_dict(state["optimizer"])
@@ -302,10 +344,19 @@ def train_finetune(config: FinetuneConfig) -> dict[str, Any]:
             for key, value in optimizer_state.items():
                 if torch.is_tensor(value):
                     optimizer_state[key] = value.to(device)
-        start_epoch = int(state["epoch"]) + 1
         best_val_eer = float(state.get("best_val_eer", best_val_eer))
-        for _ in range(start_epoch):
-            scheduler.step()
+        if "scheduler" in state:
+            # Restore the saved schedule exactly. CosineAnnealingLR derives its
+            # progress from epochs already stepped, so rebuilding it from a
+            # different ``epochs`` value would change the lr trajectory.
+            scheduler.load_state_dict(state["scheduler"])
+            for group in optimizer.param_groups:
+                group["lr"] = float(state["next_lr"])
+        else:
+            # Checkpoints written before the scheduler was saved: reproduce the
+            # old behaviour (step once per completed epoch).
+            for _ in range(start_epoch):
+                scheduler.step()
 
     output_dir = config.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -313,8 +364,8 @@ def train_finetune(config: FinetuneConfig) -> dict[str, Any]:
         json.dump(asdict(config), handle, indent=2, default=str)
         handle.write("\n")
 
-    history: list[dict[str, Any]] = []
     for epoch in range(start_epoch, config.epochs):
+        epoch_started = time.perf_counter()
         model.train()
         total_loss = 0.0
         total_images = 0
@@ -335,6 +386,8 @@ def train_finetune(config: FinetuneConfig) -> dict[str, Any]:
         record: dict[str, Any] = {
             "epoch": epoch,
             "train_loss": total_loss / max(total_images, 1),
+            "lr": optimizer.param_groups[0]["lr"],
+            "epoch_seconds": time.perf_counter() - epoch_started,
         }
         if (epoch + 1) % config.val_every == 0 or epoch == config.epochs - 1:
             model.eval()
@@ -359,22 +412,34 @@ def train_finetune(config: FinetuneConfig) -> dict[str, Any]:
         print(
             f"epoch {epoch + 1}/{config.epochs} "
             f"loss={record['train_loss']:.4f} "
-            f"val_eer={record.get('val_eer', float('nan')):.4f}"
+            f"val_eer={record.get('val_eer', float('nan')):.4f} "
+            f"lr={record['lr']:.2e} "
+            f"best={best_val_eer:.4f} "
+            f"secs={record['epoch_seconds']:.0f}"
         )
-        _save_state(output_dir / "last_state.pt", model, optimizer, epoch, best_val_eer)
+        _save_state(
+            output_dir / "last_state.pt",
+            model,
+            optimizer,
+            epoch,
+            best_val_eer,
+            scheduler,
+            history,
+            loader_generator,
+        )
+        # Rewrite after every epoch so a disconnect never loses the history.
+        metrics = {
+            "experiment": config.experiment,
+            "best_val_eer": best_val_eer,
+            "epochs": config.epochs,
+            "completed_epochs": len(history),
+            "history": history,
+            "device": str(device),
+            "num_identities": train_dataset.num_identities,
+            "num_train_images": len(train_dataset),
+        }
+        _write_metrics(output_dir / "metrics.json", metrics)
 
-    metrics = {
-        "experiment": config.experiment,
-        "best_val_eer": best_val_eer,
-        "epochs": config.epochs,
-        "history": history,
-        "device": str(device),
-        "num_identities": train_dataset.num_identities,
-        "num_train_images": len(train_dataset),
-    }
-    with (output_dir / "metrics.json").open("w", encoding="utf-8") as handle:
-        json.dump(metrics, handle, indent=2)
-        handle.write("\n")
     return metrics
 
 

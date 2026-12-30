@@ -38,6 +38,34 @@ def default_train_transform() -> ImageTransform:
     )
 
 
+def flip_train_transform() -> ImageTransform:
+    """``default_train_transform`` plus a random horizontal flip (p=0.5).
+
+    A horizontal flip mirrors the ear: a left ear becomes a right ear. Only
+    use it when the verifier should treat both sides as the same identity.
+    """
+    return transforms.Compose([transforms.RandomHorizontalFlip(p=0.5), default_train_transform()])
+
+
+TRAIN_TRANSFORMS: dict[str, Callable[[], ImageTransform]] = {
+    "default": default_train_transform,
+    "flip": flip_train_transform,
+}
+
+
+def train_transform_by_name(name: str | None) -> ImageTransform:
+    """Build a train transform by name; ``None`` and ``"default"`` keep the original behaviour."""
+    if name is None:
+        return default_train_transform()
+    try:
+        builder = TRAIN_TRANSFORMS[name]
+    except KeyError as exc:
+        raise ValueError(
+            f"unknown train transform {name!r}; expected one of {sorted(TRAIN_TRANSFORMS)}"
+        ) from exc
+    return builder()
+
+
 def image_to_tensor(image: np.ndarray) -> torch.Tensor:
     """Convert uint8 HxWx3 to float32 CHW in [0, 1]."""
     if image.ndim != 3 or image.shape[2] != 3:
@@ -59,11 +87,14 @@ class EarIdentityDataset(Dataset[tuple[torch.Tensor, int]]):
         transform: ImageTransform | None = None,
         limit: int | None = None,
         seed: int = 42,
+        train_transform: str | None = None,
     ) -> None:
         if image_size <= 0:
             raise ValueError("image_size must be positive")
         if limit is not None and limit <= 0:
             raise ValueError("limit must be positive")
+        if transform is not None and train_transform is not None:
+            raise ValueError("pass either transform or train_transform, not both")
 
         entries = list(manifest.entries(split))
         if limit is not None:
@@ -76,7 +107,9 @@ class EarIdentityDataset(Dataset[tuple[torch.Tensor, int]]):
         self.entries: tuple[ImageEntry, ...] = tuple(entries)
         self.data_root = Path(data_root)
         self.image_size = image_size
-        self.transform = transform if transform is not None else default_train_transform()
+        self.transform = (
+            transform if transform is not None else train_transform_by_name(train_transform)
+        )
 
         identities = sorted({entry.identity for entry in self.entries})
         if len(identities) < 2:
