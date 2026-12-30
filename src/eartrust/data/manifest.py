@@ -108,8 +108,13 @@ def load_split_manifest(
     path: Path,
     data_root: Path | None = None,
     check_files: bool = False,
+    require_all_splits: bool = True,
 ) -> SplitManifest:
-    """Load and validate a split manifest."""
+    """Load and validate a split manifest.
+
+    ``require_all_splits=False`` allows train-only manifests (external
+    datasets used solely as extra fine-tuning identities).
+    """
     if check_files and data_root is None:
         raise ValueError("data_root is required when check_files=True")
 
@@ -136,9 +141,10 @@ def load_split_manifest(
 
     if not images:
         raise ManifestError(f"{path}: empty manifest")
-    for split in SPLITS:
-        if not by_split[split]:
-            raise ManifestError(f"{path}: split {split!r} is empty")
+    if require_all_splits:
+        for split in SPLITS:
+            if not by_split[split]:
+                raise ManifestError(f"{path}: split {split!r} is empty")
     for index, first in enumerate(SPLITS):
         for second in SPLITS[index + 1:]:
             overlap = identities[first] & identities[second]

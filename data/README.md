@@ -9,6 +9,9 @@ data/
 ├─ raw/
 │  ├─ earvn1/          # original EarVN1.0 images, download structure preserved (1 folder = 1 ID)
 │  ├─ vggface_ear/     # 234,651 extracted cropped ear JPEGs (from train600.rar/test60.rar, archives removed after extraction) + detection CSVs
+│  ├─ uerc2023/        # UERC 2023 Competition Package (research-only): public/ = 248,655 imgs of
+│  │                   # 1,310 anonymized IDs (234,651 .jpg = VGGFace2-Ear-derived, 14,004 .png = UERC web)
+│  │                   # + sequestered test (1,670 imgs, 70 IDs) which is NEVER read
 │  └─ rpi_capture/     # self-collected, currently empty; record model/distance/lighting when capture starts
 ├─ interim/
 │  └─ occlusion_masks/ # frozen mask bank (12 cells, seed 42). Deterministic: deletable, regenerates identical,
@@ -52,6 +55,17 @@ data/
   training; do not describe this dataset as high-resolution.
 - Extraction audit, archive hashes, and join results:
   `manifests/vggface_ear_stats.md`.
+- UERC 2023: package root is `raw/uerc2023/UERC 2023 Competition Package with
+  sequestered anonymized data/`. Only `data/public/**.png` (UERC web corpus,
+  14,004 images, 650 identities) joins fine-tuning; the 234,651 `.jpg` files
+  are the VGGFace2-Ear-derived set and `data/sequestered_anonymized/` is the
+  official test — both excluded. Audited: 300/300 sample PNGs verify OK,
+  shorter side p5/p50/p95 = 18/43/139 px, 86.0% >= 24 px; 2 intra-corpus
+  duplicate PNGs dropped. Manifest: `manifests/split_uerc2023.csv`
+  (14,002 images, 650 identities, SHA-256 recorded in `docs/protocol.md`
+  v1.9). License: Joint UERC Dataset Agreement, research only, no
+  redistribution. `data/raw/uerc2023/.uerc2023_hash_cache.json` (if present)
+  is a disposable hash cache, safe to delete.
 - 234k small JPEGs on NTFS/Windows can starve the dataloader on I/O during full
   training runs. Current evaluation runs (E0-E4, ROAR) read JPEGs directly and are
   fine; only consider WebDataset tar or LMDB shards under `processed/` if a future

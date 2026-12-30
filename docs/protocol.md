@@ -11,14 +11,18 @@ EarVN1.0 train split (114 identities, 19,685 images), and the UERC 2023
 non-VGGFace corpus (section 3.4), recipe lr 1e-4, weight decay 0.05, ArcFace
 m=0.30/s=30, default augmentation (no flip), batch 64, 20 epochs max, early
 stopping (patience 4) on the VGGFace-Ear validation pairs. The UERC 2023
-archive bundles the full VGGFace-Ear corpus (234,651 images, all 660
-identities including the 60 test identities): every image whose SHA-256
-matches a VGGFace-Ear or EarVN1.0 manifest entry is excluded before training
-(`scripts/audit_uerc2023.py`), and residual identity-level overlap across
-datasets cannot be ruled out and must be disclosed in the paper. v1.8's frozen
-`v1.0-ear` remains the verifier for all committed E1-E4 and ROAR results until
-`v1.3-ear` passes E0 and E1-E4/ROAR are rerun. No threshold, split, or gate
-changed.
+public corpus separates cleanly by file extension: 234,651 `.jpg` (the
+VGGFace2-Ear-derived set, 660 identities, including the 60 test identities)
+and 14,004 `.png` (the UERC web corpus, 650 identities). Only the `.png`
+corpus is kept (`scripts/audit_uerc2023.py --include-exts .png`), and every
+kept image whose SHA-256 matches a VGGFace-Ear or EarVN1.0 manifest entry is
+excluded as an additional guard; residual identity-level overlap across
+datasets cannot be ruled out and must be disclosed in the paper. The audited
+manifest holds 14,002 images of 650 identities (2 intra-corpus duplicate PNGs
+dropped). The sequestered UERC test data (1,670 images, 70 identities) is
+never read. v1.8's frozen `v1.0-ear` remains the verifier for all committed
+E1-E4 and ROAR results until `v1.3-ear` passes E0 and E1-E4/ROAR are rerun. No
+threshold, split, or gate changed.
 
 Version 1.8 (2026-12-30). Supersedes v1.7. Permits a second fine-tuning attempt
 for the primary verifier, candidate tag `v1.2-ear`: EdgeFace-S on the union of
@@ -164,17 +168,23 @@ bump and a rerun of every affected experiment (see section 12).
 
 ### UERC 2023 (additional training identities, v1.9)
 
-- Source: UERC 2023 starter kit. The archive bundles the UERC 2017/2019 web
-  images (~14,004 images, ~650 identities) with the full VGGFace-Ear corpus
-  (234,651 images, all 660 identities, including the 60 test identities).
-- Only the UERC 2017/2019 corpus may join fine-tuning, as train-only
-  identities. Its images are never used for validation, early stopping,
-  checkpoint selection, thresholds, or any test.
-- Exclusion: an image is excluded iff its SHA-256 matches an image listed in
+- Source: UERC 2023 starter kit, `data/raw/uerc2023/`. The public corpus has
+  248,655 images of 1,310 anonymized identity folders, cleanly separated by
+  extension: 234,651 `.jpg` = the VGGFace2-Ear-derived set (660 identities,
+  identical count to our VGGFace-Ear release) and 14,004 `.png` = the UERC web
+  corpus (2,304 old-UERC-2019 + 11,700 newly collected; 650 identities). The
+  package also ships a sequestered test set (1,670 images, 70 identities) that
+  is never read.
+- Only the `.png` web corpus may join fine-tuning, as train-only identities.
+  Its images are never used for validation, early stopping, checkpoint
+  selection, thresholds, or any test.
+- Exclusion: `scripts/audit_uerc2023.py --include-exts .png` keeps only PNGs;
+  additionally, any kept image whose SHA-256 matches an image listed in
   `manifests/split_vggface_ear.csv` or `manifests/split_earvn1.csv` (any
-  split). Identities left with fewer than 2 images are dropped. The audit is
-  `scripts/audit_uerc2023.py`; the recorded counts and the manifest SHA-256 go
-  into the run metadata.
+  split) is excluded. Identities left with fewer than 2 images are dropped.
+  Audited result (2026-12-30): 14,004 PNGs scanned, 2 intra-corpus duplicates
+  dropped, manifest holds 14,002 images of 650 identities; manifest SHA-256
+  `d2f3349cfee1657223c94ffab77fdafc8dd7696e91fb354e1a2f214d77f768c5`.
 - Manifest: `manifests/split_uerc2023.csv` (columns `image,identity,split`,
   all rows `train`), committed and frozen at first use.
 - The UERC 2023/2026 official test sets are never used.

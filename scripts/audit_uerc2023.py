@@ -18,6 +18,12 @@ Only the first corpus may join fine-tuning. This script:
 5. writes manifests/split_uerc2023.csv (columns image,identity,split, all
    rows split=train) with `image` a POSIX path relative to EARTRUST_DATA.
 
+The UERC 2023 public corpus is separated by file extension: the 234,651
+VGGFace-Ear-derived images are .jpg, the 14,004 UERC web images (650
+identities) are .png. Pass --include-exts .png to keep only the web corpus;
+the SHA-256 check below then guards the remainder on machines where the
+reference images are present.
+
 Reference hashes are cached in <uerc-root>/.uerc2023_hash_cache.json keyed by
 absolute path with size+mtime, so re-runs only hash new or changed files.
 
@@ -129,13 +135,19 @@ def read_identity_map(path: Path) -> dict[str, str]:
     return mapping
 
 
-def iter_images(root: Path, skips: list[str]) -> Iterable[Path]:
+def iter_images(
+    root: Path,
+    skips: list[str],
+    include_exts: list[str] | None = None,
+) -> Iterable[Path]:
     for entry in sorted(root.rglob("*")):
         if not entry.is_file():
             continue
         if entry.name == CACHE_NAME or entry.name.startswith("."):
             continue
         if entry.suffix.lower() not in IMAGE_EXTS:
+            continue
+        if include_exts and entry.suffix.lower() not in include_exts:
             continue
         rel = entry.relative_to(root).as_posix().lower()
         if any(skip.lower() in rel for skip in skips):
@@ -181,6 +193,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=[],
         help="exclude paths containing this substring (repeatable, case-insensitive)",
     )
+    parser.add_argument(
+        "--include-exts",
+        nargs="+",
+        default=None,
+        help="only scan these extensions (e.g. --include-exts .png)",
+    )
     parser.add_argument("--min-images-per-identity", type=int, default=2)
     parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
     return parser.parse_args(argv)
@@ -224,8 +242,13 @@ def main(argv: list[str] | None = None) -> int:
 
     # 2. Walk UERC root.
     identity_map = read_identity_map(Path(args.identity_map)) if args.identity_map else {}
+    include_exts = (
+        [ext.lower() if ext.startswith(".") else f".{ext}".lower() for ext in args.include_exts]
+        if args.include_exts
+        else None
+    )
     candidates: list[tuple[str, Path]] = []  # (image_rel, abs_path)
-    for abs_path in iter_images(uerc_root, args.skip_substring):
+    for abs_path in iter_images(uerc_root, args.skip_substring, include_exts):
         rel = abs_path.relative_to(uerc_root).as_posix()
         candidates.append((rel, abs_path))
 

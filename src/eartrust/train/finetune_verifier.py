@@ -351,7 +351,7 @@ def train_finetune(config: FinetuneConfig) -> dict[str, Any]:
     train_manifests = [split_manifest]
     train_prefixes = [_manifest_prefix(config.split_manifest)]
     for extra in config.extra_train_manifests:
-        train_manifests.append(load_split_manifest(extra))
+        train_manifests.append(load_split_manifest(extra, require_all_splits=False))
         train_prefixes.append(_manifest_prefix(extra))
     train_manifest = (
         split_manifest
