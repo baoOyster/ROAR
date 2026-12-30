@@ -1,6 +1,10 @@
 # --- Dataset: NEVER commit ---
 /data/*
 !/data/README.md
+*.tar
+*.tar.gz
+*.zip
+*.rar
 
 # --- Checkpoint / artifact ---
 /results/runs/
