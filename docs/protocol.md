@@ -1,7 +1,7 @@
 # Evaluation Protocol (v1.10)
 
 Version 1.10 (2026-12-30). Supersedes v1.9. Permits a fourth fine-tuning
-attempt, candidate tag `v1.4-ear`: EdgeFace-M (`edgeface_m_gamma_06`, 4.58M
+attempt, candidate tag `v1.3m-ear`: EdgeFace-M (`edgeface_m_gamma_06`, 4.58M
 parameters, 1.03 GFLOPs at 112x112, LFW 99.80) fine-tuned with the exact v1.9
 recipe and train data (1,274 identities: VGGFace-Ear 510 + EarVN1.0 114 + UERC
 2023 650), ArcFace m=0.30/s=30, lr 1e-4, batch 64, 20 epochs max, early
@@ -97,7 +97,7 @@ evaluations are recorded in results/tables/. The v1.8 candidate (`v1.2-ear`)
 was trained and not promoted (val EER 0.1311 vs 0.1227 of the no-frills run).
 The v1.9 candidate (`v1.3-ear`, EdgeFace-S, pooled 1,274 identities) is
 trained (best val EER 0.1131 at epoch 8); its E0 test evaluation is pending.
-v1.10 adds the EdgeFace-M candidate (`v1.4-ear`) on the same data; v1.0-ear
+v1.10 adds the EdgeFace-M candidate (`v1.3m-ear`) on the same data; v1.0-ear
 stays frozen for the committed results until a candidate passes E0 and the
 affected experiments are rerun. Any change requires a version bump and a rerun
 of every affected experiment (see section 12).
@@ -408,7 +408,7 @@ of every affected experiment (see section 12).
 
 ## 12. Change control
 
-- v1.10 permits the fourth fine-tuning attempt (candidate `v1.4-ear`,
+- v1.10 permits the fourth fine-tuning attempt (candidate `v1.3m-ear`,
   EdgeFace-M on the v1.9 data and recipe). No thresholds, splits, or gates
   changed.
 - v1.9 permits the third fine-tuning attempt (candidate `v1.3-ear`) with the

@@ -1,4 +1,4 @@
-# v1.4-ear candidate (protocol v1.10): EdgeFace-M backbone, v13 recipe and data.
+# v1.3m-ear candidate (protocol v1.10): EdgeFace-M backbone, v13 recipe and data.
 #
 # Identical to finetune_edgeface_ear_v13.yaml except the backbone:
 # edgeface_s_gamma_05 -> edgeface_m_gamma_06 (4.58M params, 1.03 GFLOPs at
