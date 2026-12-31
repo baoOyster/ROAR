@@ -1,4 +1,15 @@
-# Evaluation Protocol (v1.10)
+# Evaluation Protocol (v1.11)
+
+Version 1.11 (2026-12-31). Supersedes v1.10. The v1.9 candidate `v1.3-ear`
+passed E0 and is promoted to the primary frozen verifier: clean test EER
+0.1183 (95% CI 0.0988-0.1405, ROC-AUC 0.9485, TAR@FAR=1e-2 0.578) on the
+60-identity test pairs, gate pass (EER <= 0.30, CI upper <= 0.40), improving
+on `v1.0-ear` (0.1398, CI 0.1125-0.1681) by 2.15 points. Every E1-E4 and ROAR
+experiment must be rerun against `v1.3-ear` before its table replaces the
+`v1.0-ear` row; until then `v1.0-ear` rows remain as the last committed
+results. The v1.10 EdgeFace-M candidate is abandoned: the M/L checkpoints were
+never publicly released (verified against the Idiap HF org and the official
+EdgeFace model zoo). No threshold, split, or gate changed.
 
 Version 1.10 (2026-12-30). Supersedes v1.9. Permits a fourth fine-tuning
 attempt, candidate tag `v1.3m-ear`: EdgeFace-M (`edgeface_m_gamma_06`, 4.58M
@@ -93,15 +104,13 @@ published 600/60 split; its crops are smaller (median shorter side about 29 px
 train / 31 px test), so the quality controls in section 5.1 are mandatory.
 v1.0-v1.2 remain in git history.
 
-Status: E0 rerun passed with the frozen v1.0-ear verifier; E1-E4 and ROAR
-evaluations are recorded in results/tables/. The v1.8 candidate (`v1.2-ear`)
-was trained and not promoted (val EER 0.1311 vs 0.1227 of the no-frills run).
-The v1.9 candidate (`v1.3-ear`, EdgeFace-S, pooled 1,274 identities) is
-trained (best val EER 0.1131 at epoch 8); its E0 test evaluation is pending.
-v1.10 adds the EdgeFace-M candidate (`v1.3m-ear`) on the same data; v1.0-ear
-stays frozen for the committed results until a candidate passes E0 and the
-affected experiments are rerun. Any change requires a version bump and a rerun
-of every affected experiment (see section 12).
+Status: `v1.3-ear` (EdgeFace-S, pooled 1,274 identities) is the primary frozen
+verifier as of v1.11 (E0 test EER 0.1183, gate pass). The E1-E4 and ROAR
+tables still hold `v1.0-ear` rows (test EER 0.1398) and must be rerun against
+`v1.3-ear`. The v1.8 candidate (`v1.2-ear`) was trained and not promoted; the
+v1.10 EdgeFace-M candidate was abandoned because the M checkpoint was never
+released. Any change requires a version bump and a rerun of every affected
+experiment (see section 12).
 
 ## 1. Scope
 
@@ -305,11 +314,12 @@ of every affected experiment (see section 12).
 - Primary verifier: EdgeFace-S fine-tuned on the train identities of VGGFace-Ear,
   checkpoint selected on validation identities, then frozen. Embedding is
   L2-normalized and similarity is cosine. The zero-shot EdgeFace-S result is
-  reported separately as a failed baseline. Under v1.8 the train set may also
-  include the EarVN1.0 train split; under v1.9 it may also include the UERC
-  2023 non-VGGFace corpus (section 3.4); under v1.10 a candidate may use the
-  EdgeFace-M backbone with the v1.9 data and recipe. Validation, early
-  stopping, and checkpoint selection remain VGGFace-Ear.
+  reported separately as a failed baseline. As of v1.11 the frozen checkpoint
+  is `v1.3-ear` (train data under v1.9: VGGFace-Ear + EarVN1.0 + UERC 2023
+  non-VGGFace corpus, section 3.4). `v1.0-ear` remains recorded for the
+  progression. The v1.10 EdgeFace-M candidate was abandoned (checkpoint never
+  released). Validation, early stopping, and checkpoint selection remain
+  VGGFace-Ear.
 - The fine-tuning split is identity-disjoint from validation and test. Test
   identities are never used for training, early stopping, threshold selection, or
   checkpoint selection.
@@ -409,9 +419,13 @@ of every affected experiment (see section 12).
 
 ## 12. Change control
 
-- v1.10 permits the fourth fine-tuning attempt (candidate `v1.3m-ear`,
-  EdgeFace-M on the v1.9 data and recipe). No thresholds, splits, or gates
+- v1.11 promotes `v1.3-ear` after its E0 pass (test EER 0.1183) and abandons
+  the EdgeFace-M candidate (checkpoint never publicly released). E1-E4 and
+  ROAR must be rerun against `v1.3-ear`. No thresholds, splits, or gates
   changed.
+- v1.10 permits the fourth fine-tuning attempt (candidate `v1.3m-ear`,
+  EdgeFace-M on the v1.9 data and recipe); later abandoned (v1.11). No
+  thresholds, splits, or gates changed.
 - v1.9 permits the third fine-tuning attempt (candidate `v1.3-ear`) with the
   UERC 2023 non-VGGFace corpus and the EarVN1.0 train split after the v1.8
   candidate (`v1.2-ear`) failed to beat the no-frills run on val EER. No
