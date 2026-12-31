@@ -134,28 +134,19 @@ def _resolve_optional(path: Any) -> Path | None:
 
 
 def _strip_module_prefix(state_dict: dict) -> dict:
-    """Remap checkpoint keys saved with a deeper wrapper nesting.
+    """Drop the frozen-verifier weights baked into Colab ROAR checkpoints.
 
-    Colab checkpoints store every submodule under ``verifier.<...>`` (the
-    pipeline there wrapped the frozen verifier); the local pipeline holds
-    ``mask_predictor``/``restorer``/``reliability_head``/``verifier`` at the
-    top level with the backbone inside the verifier at
-    ``verifier.backbone.<...>``. Key names are already correct for both shapes:
-    mask/restore keys arrive as ``verifier.<submodule>`` and the backbone keys
-    arrive as ``verifier.backbone.<...>``; the mapping keeps them as-is so the
-    wrapped verifier (rescaling plus L2-normalization) is preserved.
+    Colab checkpoints saved the whole pipeline including the frozen verifier
+    (``verifier.backbone.*`` keys, 257 of 305 in roar_v1.pt). The verifier is
+    loaded separately from the eval config at its pinned tag, so those keys
+    must not overwrite it -- loading them silently rolls the verifier back to
+    whatever it was when the ROAR checkpoint was trained (v1.0-ear).
     """
-    remapped = {}
-    for key, value in state_dict.items():
-        if key.startswith("verifier.backbone."):
-            # Colab pipeline held the raw backbone: map to verifier.backbone.
-            new_key = "verifier.backbone." + key.removeprefix("verifier.backbone.")
-        elif key.startswith("verifier."):
-            new_key = key
-        else:
-            new_key = key
-        remapped[new_key] = value
-    return remapped
+    return {
+        key: value
+        for key, value in state_dict.items()
+        if not key.startswith("verifier.")
+    }
 
 
 def _load_roar_pipeline(
@@ -192,7 +183,16 @@ def _load_roar_pipeline(
 
     state = torch.load(checkpoint, map_location="cpu", weights_only=True)
     state_dict = state.get("pipeline", state)
-    pipeline.load_state_dict(_strip_module_prefix(state_dict))
+    missing, unexpected = pipeline.load_state_dict(
+        _strip_module_prefix(state_dict), strict=False
+    )
+    if unexpected:
+        raise ValueError(f"unexpected keys in roar checkpoint: {unexpected[:5]}")
+    non_verifier_missing = [k for k in missing if not k.startswith("verifier.")]
+    if non_verifier_missing:
+        raise ValueError(
+            f"roar checkpoint missing keys: {non_verifier_missing[:5]}"
+        )
     pipeline.eval()
     for parameter in pipeline.parameters():
         parameter.requires_grad_(False)
