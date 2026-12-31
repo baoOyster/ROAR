@@ -1,4 +1,14 @@
-# Evaluation Protocol (v1.12)
+# Evaluation Protocol (v1.13)
+
+Version 1.13 (2026-12-31). Supersedes v1.12. The planned v14 data-expansion
+run via UERC 2026 is cancelled: the UERC 2026 official data archive is
+byte-identical to the UERC 2023 corpus already used (verified: 1,310 public
+identity folders, 234,651 .jpg + 14,004 .png public, 1,670 .png sequestered;
+a .jpg sample and 300 .png samples all SHA-256-identical). It adds no new
+identities or images, so no manifest, config, or notebook is created for it.
+The `data/raw/uerc2026/` folder is a 533 MB duplicate of `data/raw/uerc2023/`
+and may be deleted. The primary verifier remains `v1.3-ear` (test EER 0.1183).
+No threshold, split, or gate changed.
 
 Version 1.12 (2026-12-31). Supersedes v1.11. Flip-TTA (average of the
 L2-normalized original and horizontally flipped embeddings) was measured on
@@ -428,6 +438,9 @@ experiment (see section 12).
 
 ## 12. Change control
 
+- v1.13 cancels the v14 UERC 2026 data-expansion run: the 2026 archive is
+  byte-identical to the UERC 2023 corpus already used (SHA-256 verified) and
+  adds no new data. No thresholds, splits, or gates changed.
 - v1.12 records the flip-TTA measurement on val (`scripts/measure_tta.py`):
   EER unchanged within noise, TAR@FAR=1e-3 +9.1 points; TTA stays an optional
   variant reported on the E5 Pareto curve. No thresholds, splits, or gates

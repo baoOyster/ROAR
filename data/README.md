@@ -66,6 +66,9 @@ data/
   v1.9). License: Joint UERC Dataset Agreement, research only, no
   redistribution. `data/raw/uerc2023/.uerc2023_hash_cache.json` (if present)
   is a disposable hash cache, safe to delete.
+- UERC 2026: `raw/uerc2026/` (533 MB of zips) is byte-identical to the UERC
+  2023 archive above (verified SHA-256, see protocol v1.13) and adds no new
+  data; safe to delete. The sequestered test list inside it is never read.
 - 234k small JPEGs on NTFS/Windows can starve the dataloader on I/O during full
   training runs. Current evaluation runs (E0-E4, ROAR) read JPEGs directly and are
   fine; only consider WebDataset tar or LMDB shards under `processed/` if a future
