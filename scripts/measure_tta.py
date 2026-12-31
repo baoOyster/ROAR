@@ -64,8 +64,13 @@ def embed_images(
         if flip:
             image = image[:, ::-1, :]
         # np.array copies: PIL-backed arrays are read-only and views may be
-        # non-contiguous after the flip.
-        tensor = torch.from_numpy(np.array(image)).permute(2, 0, 1)
+        # non-contiguous after the flip. preprocess_image returns [0, 255];
+        # the verifier expects [0, 1] (same as run_e0).
+        tensor = (
+            torch.from_numpy(np.array(image, dtype=np.float32))
+            .permute(2, 0, 1)
+            .div_(255.0)
+        )
         buffer.append(tensor)
         buffer_paths.append(str(path))
         if len(buffer) >= batch_size:
