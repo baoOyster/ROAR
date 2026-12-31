@@ -1,0 +1,10 @@
+# E3/E4 recomputation for the v1.3-ear rerun of ROAR v2 (hybrid telea).
+# No model inference: thresholds frozen on validation, applied to test once.
+run_dir: results/runs/roar_v2_hybrid_telea_v13
+scores_prefix: roar_v2_hybrid_telea_v13
+val_alpha_grid: [0.0, 0.25, 0.5, 0.75, 1.0]
+gate_tau_grid: [0.0, 10.0, 30.0]
+bootstrap_samples: 1000
+seed: 42
+output_csv: results/tables/e3_e4_v2_v13.csv
+output_json: results/runs/e3_e4_v2_v13/metrics.json

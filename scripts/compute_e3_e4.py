@@ -59,6 +59,11 @@ class E3E4Config:
         prefix = str(data.get("scores_prefix", "roar_v1_hybrid_telea"))
         alpha_grid = tuple(float(a) for a in data.get("val_alpha_grid", (0.0, 0.25, 0.5, 0.75, 1.0)))
         tau_grid = tuple(float(t) for t in data.get("gate_tau_grid", (0.0, 10.0, 30.0)))
+        overrides: dict[str, Path] = {}
+        if "output_csv" in data:
+            overrides["output_csv"] = PROJECT_ROOT / str(data["output_csv"])
+        if "output_json" in data:
+            overrides["output_json"] = PROJECT_ROOT / str(data["output_json"])
         return cls(
             run_dir=run_dir,
             scores_prefix=prefix,
@@ -66,6 +71,7 @@ class E3E4Config:
             gate_tau_grid=tau_grid,
             bootstrap_samples=int(data.get("bootstrap_samples", 1000)),
             seed=int(data.get("seed", 42)),
+            **overrides,
         )
 
 
