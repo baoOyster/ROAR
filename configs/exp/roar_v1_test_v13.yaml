@@ -13,7 +13,7 @@ model:
 # Frozen verifier: same checkpoint as E0/E1 for a paired comparison.
 verifier:
   repo: baoOyster/eartrust-edgeface-s-ear
-  file: edgeface_s_gamma_05_ear.pt
+  file: edgeface_s_gamma_05_ear_v13.pt
   revision: v1.3-ear
 
 # Trained ROAR pipeline (stage1 + stage2) from the Colab run.

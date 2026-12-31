@@ -17,7 +17,7 @@ model:
 
 verifier:
   repo: baoOyster/eartrust-edgeface-s-ear
-  file: edgeface_s_gamma_05_ear.pt
+  file: edgeface_s_gamma_05_ear_v13.pt
   revision: v1.3-ear
 
 roar:

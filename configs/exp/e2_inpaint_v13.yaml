@@ -8,7 +8,7 @@ model:
   variant: edgeface_s_gamma_05
   checkpoint: null
   checkpoint_repo: baoOyster/eartrust-edgeface-s-ear
-  checkpoint_file: edgeface_s_gamma_05_ear.pt
+  checkpoint_file: edgeface_s_gamma_05_ear_v13.pt
   checkpoint_revision: v1.3-ear
   input_size: 112
   batch_size: 32
