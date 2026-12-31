@@ -1,4 +1,13 @@
-# Evaluation Protocol (v1.11)
+# Evaluation Protocol (v1.12)
+
+Version 1.12 (2026-12-31). Supersedes v1.11. Flip-TTA (average of the
+L2-normalized original and horizontally flipped embeddings) was measured on
+the 9,000 VGGFace-Ear validation pairs with the frozen `v1.3-ear` verifier
+(`scripts/measure_tta.py`): val EER 0.1131 -> 0.1122 (within noise), ROC-AUC
++0.0046, TAR@FAR=1e-2 +3.4 points, TAR@FAR=1e-3 +9.1 points. TTA is kept as an
+optional variant, not the primary verifier: it doubles embedding latency and
+moves EER by less than the pair-noise floor, while its tail-robustness gain is
+reported as an extra E5 Pareto point. No threshold, split, or gate changed.
 
 Version 1.11 (2026-12-31). Supersedes v1.10. The v1.9 candidate `v1.3-ear`
 passed E0 and is promoted to the primary frozen verifier: clean test EER
@@ -419,6 +428,10 @@ experiment (see section 12).
 
 ## 12. Change control
 
+- v1.12 records the flip-TTA measurement on val (`scripts/measure_tta.py`):
+  EER unchanged within noise, TAR@FAR=1e-3 +9.1 points; TTA stays an optional
+  variant reported on the E5 Pareto curve. No thresholds, splits, or gates
+  changed.
 - v1.11 promotes `v1.3-ear` after its E0 pass (test EER 0.1183) and abandons
   the EdgeFace-M candidate (checkpoint never publicly released). E1-E4 and
   ROAR must be rerun against `v1.3-ear`. No thresholds, splits, or gates
