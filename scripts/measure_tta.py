@@ -63,7 +63,9 @@ def embed_images(
         image = preprocess_image(path)
         if flip:
             image = image[:, ::-1, :]
-        tensor = torch.from_numpy(np.ascontiguousarray(image)).permute(2, 0, 1)
+        # np.array copies: PIL-backed arrays are read-only and views may be
+        # non-contiguous after the flip.
+        tensor = torch.from_numpy(np.array(image)).permute(2, 0, 1)
         buffer.append(tensor)
         buffer_paths.append(str(path))
         if len(buffer) >= batch_size:
@@ -121,7 +123,9 @@ def main(argv: list[str] | None = None) -> int:
     }
 
     def score_pair(entry: PairEntry, table: dict[str, torch.Tensor]) -> float:
-        return float(table[entry.path_a] @ table[entry.path_b])
+        key_a = str(resolve_image(data_root, entry.path_a))
+        key_b = str(resolve_image(data_root, entry.path_b))
+        return float(table[key_a] @ table[key_b])
 
     labels = np.asarray([1.0 if entry.label else 0.0 for entry in pairs.pairs])
     scores_plain = np.asarray([score_pair(e, plain) for e in pairs.pairs])
