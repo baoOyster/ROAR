@@ -17,7 +17,8 @@ Version 1.9 (2026-12-30). Supersedes v1.8. The v1.8 candidate (`v1.2-ear`,
 recipe: EarVN1.0 train + embedding dropout 0.3 + label smoothing 0.1) was
 trained to completion; its best checkpoint reached val EER 0.1311 on the
 VGGFace-Ear validation pairs, worse than the no-frills run (val EER 0.1227 at
-epoch 3), so it is not promoted and no `v1.2-ear` tag was published. v1.9
+epoch 3), so it is not promoted; a stray upload later created a `v1.2-ear`
+tag whose files are not used by any experiment. v1.9
 permits a third fine-tuning attempt, candidate tag `v1.3-ear`: EdgeFace-S on
 the union of the VGGFace-Ear train split (510 identities, 191,389 images), the
 EarVN1.0 train split (114 identities, 19,685 images), and the UERC 2023
