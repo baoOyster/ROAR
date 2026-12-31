@@ -1,4 +1,4 @@
-experiment: e0_clean_finetuned_v14
+experiment: e0_clean_finetuned_v13m
 split_manifest: manifests/split_vggface_ear.csv
 val_pairs: manifests/pairs_vggface_ear_val.csv
 test_pairs: manifests/pairs_vggface_ear_test.csv
@@ -9,9 +9,9 @@ model:
   checkpoint: null
   checkpoint_repo: baoOyster/eartrust-edgeface-s-ear
   checkpoint_file: edgeface_m_gamma_06_ear.pt
-  # v1.4-ear candidate (protocol v1.10). Tạo tag sau khi notebook 32 upload
+  # v1.3m-ear candidate (protocol v1.10). Tạo tag sau khi notebook 32 upload
   # xong; đừng chạy E0 trước khi upload và gắn tag.
-  checkpoint_revision: v1.4-ear
+  checkpoint_revision: v1.3m-ear
   input_size: 112
   batch_size: 32
   device: auto
@@ -24,5 +24,5 @@ metrics:
   sanity_max_eer_ci_high: 0.40
 
 output:
-  run_dir: results/runs/e0_clean_finetuned_v14
-  table: results/tables/e0_clean_finetuned_v14.csv
+  run_dir: results/runs/e0_clean_finetuned_v13m
+  table: results/tables/e0_clean_finetuned_v13m.csv
