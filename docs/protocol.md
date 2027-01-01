@@ -443,8 +443,10 @@ experiment (see section 12).
   discarded: ROAR checkpoints embed the frozen `v1.0-ear` verifier weights
   (`verifier.backbone.*`) and silently overwrote the config-pinned `v1.3-ear`
   verifier at load time. `run_roar` now drops those keys (regression test
-  `tests/test_roar_checkpoint.py`); ROAR v1/v2/v3 and E3/E4 tables must be
-  rerun and recommitted. No thresholds, splits, or gates changed.
+  `tests/test_roar_checkpoint.py`). Rerun complete (2027-01-01): ROAR
+  v1/v2/v3, ROAR-EarVN1.0, and E3/E4 tables are recommitted with
+  `v1.3-ear` (original columns match E1 v13, e.g. rect_10 0.1562). No
+  thresholds, splits, or gates changed.
 - v1.13 cancels the v14 UERC 2026 data-expansion run: the 2026 archive is
   byte-identical to the UERC 2023 corpus already used (SHA-256 verified) and
   adds no new data. No thresholds, splits, or gates changed.
