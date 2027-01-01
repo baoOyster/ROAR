@@ -1,4 +1,18 @@
-# Evaluation Protocol (v1.14)
+# Evaluation Protocol (v1.15)
+
+Version 1.15 (2027-01-01). Supersedes v1.14. The `v1.4-roar-v13` head-only
+retrain is evaluated (12 occlusion cells, 6,000 test pairs each, verifier
+`v1.3-ear`). Macro EER: original 0.2582, restored 0.1988, fused v3 (untrained
+head) 0.2027, fused v4 (trained head) 0.1992. The retrained head works and
+closes the gap to the restored branch (fused 0.2027 -> 0.1992, biggest gains
+multi_30 -1.22 and multi_50 -1.78 points) but does not beat it: fused -
+restored = +0.0004, paired bootstrap 95% CI [-0.0008, +0.0019], P(fused <
+restored) = 0.29. E3 fixed fusion peaks at alpha=0.25 (macro 0.1972, 0.16
+points below restored-only); E4 gates do not help (tau 0/10 = 0.1988, tau 30 =
+0.2060). Conclusion recorded: the restored branch dominates; the reliability
+head and verification gate are reported as a negative result. `v1.4-roar-v13`
+is the committed ROAR configuration for the `v1.3-ear` tables. No threshold,
+split, or gate changed.
 
 Version 1.14 (2027-01-01). Supersedes v1.13. Two defects invalidated every
 ROAR `fused` column reported so far (v1.0-ear and v1.3-ear rows alike): (1)
@@ -455,6 +469,10 @@ experiment (see section 12).
 
 ## 12. Change control
 
+- v1.15 (2027-01-01): v1.4-roar-v13 head retrain evaluated (roar_v4_hybrid_telea_v13:
+  fused macro 0.1992 vs restored 0.1988, delta +0.0004, CI [-0.0008, +0.0019];
+  E3 alpha=0.25 0.1972; E4 gates no help). Reliability-head fusion reported as a
+  negative result; restored-only is the deployed ROAR output.
 - v1.14 (2027-01-01): the ROAR `fused` columns of the v1.0-ear and v1.3-ear
   tables are invalid (untrained reliability head + zero-gradient stage-2
   objective). A head-only retrain (`v1.4-roar-v13`) restores the fusion path;
