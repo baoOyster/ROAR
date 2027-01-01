@@ -1,4 +1,16 @@
-# Evaluation Protocol (v1.15)
+# Evaluation Protocol (v1.16)
+
+Version 1.16 (2027-01-01). Supersedes v1.15. Adds the clean-probe ROAR control
+(`scripts/eval_roar_clean.py`): the ROAR restoration stacks (v1, v2, v3, v4)
+are run on clean probes (enrollment clean, probe clean, no occlusion, no
+prefill) to answer whether the mask predictor / restorer alter clean
+recognition. Measured modes per checkpoint: `original` (frozen verifier on the
+clean probe; sanity equals E0), `restored_predmask` (mask predictor runs on
+the clean probe), `restored_zeromask` (restorer with an all-zero mask) and
+`fused_predmask` (reliability-head fusion). Mask statistics (predicted mask
+coverage and predicted severity) are recorded. No threshold is selected, no
+gate is applied: the test split is read once for measurement only. No
+threshold, split, or gate changed.
 
 Version 1.15 (2027-01-01). Supersedes v1.14. The `v1.4-roar-v13` head-only
 retrain is evaluated (12 occlusion cells, 6,000 test pairs each, verifier
@@ -422,6 +434,10 @@ experiment (see section 12).
 | E4 | Gate selects original or restored score | Gate trained on train identities, threshold on validation; report the full operating curve |
 
 - E0-E4 run on the primary VGGFace-Ear split.
+- Clean-probe ROAR control (v1.16): run each ROAR stack on clean probes
+  (`scripts/eval_roar_clean.py`, `roar_clean_v13`); report `original`,
+  `restored_predmask`, `restored_zeromask`, `fused_predmask` and the mask
+  predictor's coverage/severity statistics. Measurement only.
 - EarVN1.0 external replication: run E0, E1, E2, and the single best variant
   selected on the primary validation split. Do not select the variant on
   EarVN1.0.
@@ -469,6 +485,9 @@ experiment (see section 12).
 
 ## 12. Change control
 
+- v1.16 (2027-01-01): clean-probe ROAR control added (`scripts/eval_roar_clean.py`,
+  `roar_clean_v13`): all ROAR stacks evaluated on clean probes to complete the
+  evaluation; no thresholds, splits, or gates changed.
 - v1.15 (2027-01-01): v1.4-roar-v13 head retrain evaluated (roar_v4_hybrid_telea_v13:
   fused macro 0.1992 vs restored 0.1988, delta +0.0004, CI [-0.0008, +0.0019];
   E3 alpha=0.25 0.1972; E4 gates no help). Reliability-head fusion reported as a
