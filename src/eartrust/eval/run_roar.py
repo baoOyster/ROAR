@@ -43,7 +43,7 @@ from eartrust.eval.run_e0 import (
 )
 from eartrust.eval.run_e1 import _embed_occluded, _embed_paths, _mask_for
 from eartrust.models.edgeface import EdgeFaceVerifier
-from eartrust.models.roar import ROARConfig, ROARPipeline
+from eartrust.models.roar import ROARConfig, ROARPipeline, strip_verifier_state
 from eartrust.paths import PROJECT_ROOT
 
 
@@ -133,22 +133,6 @@ def _resolve_optional(path: Any) -> Path | None:
     return None if path is None else _resolve(path)
 
 
-def _strip_module_prefix(state_dict: dict) -> dict:
-    """Drop the frozen-verifier weights baked into Colab ROAR checkpoints.
-
-    Colab checkpoints saved the whole pipeline including the frozen verifier
-    (``verifier.backbone.*`` keys, 257 of 305 in roar_v1.pt). The verifier is
-    loaded separately from the eval config at its pinned tag, so those keys
-    must not overwrite it -- loading them silently rolls the verifier back to
-    whatever it was when the ROAR checkpoint was trained (v1.0-ear).
-    """
-    return {
-        key: value
-        for key, value in state_dict.items()
-        if not key.startswith("verifier.")
-    }
-
-
 def _load_roar_pipeline(
     config: ROAREvalConfig,
     device: torch.device,
@@ -184,7 +168,7 @@ def _load_roar_pipeline(
     state = torch.load(checkpoint, map_location="cpu", weights_only=True)
     state_dict = state.get("pipeline", state)
     missing, unexpected = pipeline.load_state_dict(
-        _strip_module_prefix(state_dict), strict=False
+        strip_verifier_state(state_dict), strict=False
     )
     if unexpected:
         raise ValueError(f"unexpected keys in roar checkpoint: {unexpected[:5]}")

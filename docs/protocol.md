@@ -1,4 +1,21 @@
-# Evaluation Protocol (v1.13)
+# Evaluation Protocol (v1.14)
+
+Version 1.14 (2027-01-01). Supersedes v1.13. Two defects invalidated every
+ROAR `fused` column reported so far (v1.0-ear and v1.3-ear rows alike): (1)
+the published ROAR checkpoints (`roar_v1.pt`, `roar_v2_telea.pt`,
+`roar_v3_telea.pt`) are stage-1 `best_state.pt` files, so their
+`reliability_head` was never trained (identical weights across all three =
+seed-123 initialization); (2) the stage-2 training objective passed the same
+score tensor to both branches, so `w_orig * s + w_restored * s = s` made the
+loss independent of the head weights (zero gradient). `train_roar.py` is
+fixed: resume drops the baked `verifier.*` keys instead of overwriting the
+config-pinned verifier, and stage 2 now builds genuine/impostor scores from
+the original (occluded) probe and the restored probe separately (regression
+tests in `tests/test_roar_checkpoint.py`). v1.14 permits a head-only retrain
+(candidate `v1.4-roar-v13`, run `roar_v4_head_v13`): mask predictor and
+restorer from `roar_v3_telea.pt`, verifier frozen at `v1.3-ear`, stage 1
+skipped, 4 stage-2 epochs on the VGGFace-Ear train split. Fixed-alpha E3 and
+gate E4 recompute from the v4 scores. No threshold, split, or gate changed.
 
 Version 1.13 (2026-12-31). Supersedes v1.12. The planned v14 data-expansion
 run via UERC 2026 is cancelled: the UERC 2026 official data archive is
@@ -438,6 +455,11 @@ experiment (see section 12).
 
 ## 12. Change control
 
+- v1.14 (2027-01-01): the ROAR `fused` columns of the v1.0-ear and v1.3-ear
+  tables are invalid (untrained reliability head + zero-gradient stage-2
+  objective). A head-only retrain (`v1.4-roar-v13`) restores the fusion path;
+  ROAR v4 tables replace the fused columns once committed. No thresholds,
+  splits, or gates changed.
 - v1.13 rerun note (2026-12-31): E1/E2 and E1-EarVN1.0 tables for `v1.3-ear`
   are committed. The first ROAR rerun attempt was invalid and its tables were
   discarded: ROAR checkpoints embed the frozen `v1.0-ear` verifier weights

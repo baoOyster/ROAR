@@ -396,3 +396,19 @@ class ROARPipeline(nn.Module):
             weights=weights,
             gate_logits=gate_logits,
         )
+
+
+def strip_verifier_state(state_dict: dict[str, Tensor]) -> dict[str, Tensor]:
+    """Drop the frozen-verifier weights baked into saved ROAR checkpoints.
+
+    ROAR checkpoints store the full pipeline including the verifier they were
+    trained against (``verifier.*`` keys, 257 of 305). The verifier is always
+    loaded separately from the config at its pinned tag, so those keys must
+    never overwrite it: doing so silently rolls the verifier back to the
+    version that was frozen when the ROAR checkpoint was trained.
+    """
+    return {
+        key: value
+        for key, value in state_dict.items()
+        if not key.startswith("verifier.")
+    }

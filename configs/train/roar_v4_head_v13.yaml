@@ -1,0 +1,72 @@
+# ROAR v4: reliability-head retrain for the promoted v1.3-ear verifier
+# (protocol v1.14).
+#
+# Why: the uploaded ROAR checkpoints are stage-1 best_state.pt files, so their
+# reliability_head was never trained, and the old stage-2 objective had zero
+# gradient for the head (both branches received the same score, so the softmax
+# weights cancelled). Stage 2 in train_roar.py now builds proper
+# original/restored branch scores (regression test
+# tests/test_roar_checkpoint.py::test_stage2_head_loss_reaches_head_parameters).
+#
+# Run with `--resume <roar_v3_telea.pt>`:
+#   - the checkpoint supplies the trained mask_predictor + restorer;
+#   - its baked verifier.* keys are dropped on load, so the config-pinned
+#     v1.3-ear verifier stays in place (regression test
+#     tests/test_roar_checkpoint.py::test_resume_load_keeps_config_verifier);
+#   - epochs_stage1: 0 skips stage 1; stage 2 trains only the reliability head.
+experiment: roar_v4_head_v13
+split_manifest: manifests/split_vggface_ear.csv
+val_pairs: manifests/pairs_vggface_ear_val.csv
+test_pairs: manifests/pairs_vggface_ear_test.csv
+data_root: null
+output_dir: results/runs/roar_v4_head_v13
+
+model:
+  variant: edgeface_s_gamma_05
+  checkpoint: null
+  checkpoint_repo: baoOyster/eartrust-edgeface-s-ear
+  checkpoint_file: edgeface_s_gamma_05_ear_v13.pt
+  checkpoint_revision: v1.3-ear
+  input_size: 112
+
+training:
+  batch_size: 64
+  device: auto
+  # 0 = skip stage 1 (the resumed checkpoint supplies mask_predictor+restorer)
+  epochs_stage1: 0
+  epochs_stage2: 4
+  lr_stage1: 0.0002
+  lr_stage2: 0.0002
+  weight_decay: 0.0001
+  num_workers: 4
+  amp: true
+  seed: 123
+  limit: null
+  augment: true
+
+losses:
+  adversarial: true
+  visible: 1.0
+  identity: 0.5
+  masked: 0.3
+  mask: 0.5
+  severity: 0.1
+  adversarial_weight: 0.01
+
+arcface:
+  margin: 0.30
+  scale: 30.0
+
+occlusion:
+  use_grid: true
+  grid_sampling: per_sample
+  spec_weights: [1.0, 1.5, 3.0, 1.0, 1.5, 3.0, 1.0, 1.5, 3.0, 1.0, 1.5, 3.0]
+  prefill: telea
+
+validation:
+  every: 2
+  batch_size: 64
+  val_limit: null
+  all_specs: true
+
+resume: null

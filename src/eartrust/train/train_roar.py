@@ -36,6 +36,7 @@ from eartrust.models.roar import (
     PatchDiscriminator,
     ROARConfig,
     ROARPipeline,
+    strip_verifier_state,
 )
 from eartrust.paths import PROJECT_ROOT
 
@@ -231,6 +232,85 @@ def _limit_pairs(manifest, limit: int | None):
         manifest.split,
         tuple(genuine[:genuine_count] + impostor[:impostor_count]),
     )
+
+
+def _load_resume_pipeline(pipeline: ROARPipeline, resume_state: dict[str, Any]) -> None:
+    """Load a ROAR resume checkpoint without overwriting the config verifier.
+
+    Saved ROAR checkpoints embed the verifier they were trained with
+    (``verifier.*`` keys). The trainer now freezes the verifier read from the
+    model config, so those baked keys must be dropped on resume -- loading
+    them silently rolls the verifier back to the old weights.
+    """
+    state_dict = resume_state.get("pipeline", resume_state)
+    missing, unexpected = pipeline.load_state_dict(
+        strip_verifier_state(state_dict), strict=False
+    )
+    if unexpected:
+        raise ValueError(f"unexpected resume keys: {unexpected[:5]}")
+    non_verifier_missing = [
+        key for key in missing if not key.startswith("verifier.")
+    ]
+    if non_verifier_missing:
+        raise ValueError(
+            f"resume checkpoint missing keys: {non_verifier_missing[:5]}"
+        )
+
+
+def _stage2_head_loss(
+    pipeline: ROARPipeline,
+    emb_enroll: torch.Tensor,
+    emb_probe_original: torch.Tensor,
+    emb_probe_restored: torch.Tensor,
+) -> torch.Tensor:
+    """Ranking loss that trains the reliability head on genuine/impostor pairs.
+
+    Each training image gives three verifier embeddings: clean enrollment,
+    occluded probe (original branch), and restored probe. Genuine pairs use
+    the image's own enrollment; impostor pairs use a permuted enrollment from
+    the same batch. The head learns (w_orig, w_restored) so that
+    ``fused = w_orig * original_score + w_restored * restored_score``
+    separates genuine from impostor pairs.
+    """
+    batch_size = emb_enroll.shape[0]
+    perm = torch.randperm(batch_size, device=emb_enroll.device)
+    emb_enroll_impostor = emb_enroll[perm]
+
+    original_genuine = (emb_enroll * emb_probe_original).sum(dim=1)
+    restored_genuine = (emb_enroll * emb_probe_restored).sum(dim=1)
+    original_impostor = (emb_enroll_impostor * emb_probe_original).sum(dim=1)
+    restored_impostor = (emb_enroll_impostor * emb_probe_restored).sum(dim=1)
+
+    weights_g, _gate_g = pipeline.reliability_head(
+        emb_enroll,
+        emb_probe_original,
+        emb_enroll,
+        emb_probe_restored,
+        original_genuine,
+        restored_genuine,
+        severity_a=None,
+        severity_b=None,
+    )
+    weights_i, _gate_i = pipeline.reliability_head(
+        emb_enroll_impostor,
+        emb_probe_original,
+        emb_enroll_impostor,
+        emb_probe_restored,
+        original_impostor,
+        restored_impostor,
+        severity_a=None,
+        severity_b=None,
+    )
+
+    fused_genuine = (
+        weights_g[:, 0] * original_genuine + weights_g[:, 1] * restored_genuine
+    )
+    fused_impostor = (
+        weights_i[:, 0] * original_impostor + weights_i[:, 1] * restored_impostor
+    )
+    return torch.nn.functional.softplus(
+        8.0 * (fused_impostor - fused_genuine + 0.1)
+    ).mean()
 
 
 def _spec_pool(config: ROARTrainConfig) -> tuple[MaskSpec, ...]:
@@ -455,13 +535,17 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
         if not config.resume.is_file():
             raise FileNotFoundError(f"resume checkpoint not found: {config.resume}")
         resume_state = torch.load(config.resume, map_location=device)
-        pipeline.load_state_dict(resume_state["pipeline"])
+        _load_resume_pipeline(pipeline, resume_state)
         resume_stage = int(resume_state.get("stage", 1))
         resume_epoch = int(resume_state.get("epoch", -1))
         best_val = float(resume_state.get("best", float("inf")))
         if resume_stage == 1:
             optimizer1.load_state_dict(resume_state["optimizer"])
             start_epoch_stage1 = resume_epoch + 1
+            if config.epochs_stage1 == 0:
+                # Head-only run: the stage-1 checkpoint supplies the trained
+                # mask predictor and restorer; stage 1 has no epochs to run.
+                start_epoch_stage1 = 0
         elif resume_stage == 2:
             start_epoch_stage1 = config.epochs_stage1
             start_epoch_stage2 = resume_epoch + 1
@@ -654,9 +738,6 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
                 pin_memory=device.type == "cuda",
                 persistent_workers=config.num_workers > 0,
             )
-            # Stage-2 pairs the same identity's clean and occluded images.
-            # Simplified: build pair scores from restoration batches and a
-            # pseudo-impostor from a second shuffled stream.
             gate_loss_total = 0.0
             count = 0
             for occluded, clean, mask in loader:
@@ -664,60 +745,19 @@ def train_roar(config: ROARTrainConfig) -> dict[str, Any]:
                 clean = clean.to(device, non_blocking=True)
                 mask = mask.to(device, non_blocking=True)
                 optimizer2.zero_grad(set_to_none=True)
-                with torch.inference_mode():
-                    emb_clean = verifier(clean)
-                    emb_restored = verifier(pipeline.restore(occluded).restored)
-                # Within-batch pairing: clean and restored images come from the
-                # same train identity, so the clean-clean score is a genuine
-                # target and a permuted stream gives impostor scores. The head
-                # learns to output weights that track which branch to trust.
-                batch_size = emb_clean.shape[0]
-                perm = torch.randperm(batch_size, device=device)
-                emb_perm = emb_restored[perm]
-
-                # Genuine branch: score the (enrollment=clean, probe=restored)
-                # pair; the head should rely on the restored branch.
-                genuine_scores = (emb_clean * emb_restored).sum(dim=1)
-                # Impostor branch: restored probe vs a different identity's
-                # enrollment.
-                impostor_scores = (emb_perm * emb_restored).sum(dim=1)
-
-                weights_g, _gate_g = pipeline.reliability_head(
-                    emb_clean,
-                    emb_restored,
-                    emb_restored,
-                    emb_clean,
-                    genuine_scores,
-                    (emb_restored * emb_clean).sum(dim=1),
-                    severity_a=None,
-                    severity_b=None,
+                with torch.no_grad():
+                    emb_enroll = verifier(clean)
+                    emb_probe_original = verifier(occluded)
+                    emb_probe_restored = verifier(
+                        pipeline.restore(occluded).restored
+                    )
+                gate_loss = _stage2_head_loss(
+                    pipeline, emb_enroll, emb_probe_original, emb_probe_restored
                 )
-                weights_i, _gate_i = pipeline.reliability_head(
-                    emb_perm,
-                    emb_restored,
-                    emb_restored,
-                    emb_perm,
-                    impostor_scores,
-                    (emb_restored * emb_perm).sum(dim=1),
-                    severity_a=None,
-                    severity_b=None,
-                )
-
-                # Ranking objective: the fused genuine score must exceed the
-                # fused impostor score by a margin.
-                fused_genuine = weights_g[:, 0] * genuine_scores + weights_g[:, 1] * (
-                    emb_restored * emb_clean
-                ).sum(dim=1)
-                fused_impostor = weights_i[:, 0] * impostor_scores + weights_i[:, 1] * (
-                    emb_restored * emb_perm
-                ).sum(dim=1)
-                gate_loss = torch.nn.functional.softplus(
-                    8.0 * (fused_impostor - fused_genuine + 0.1)
-                ).mean()
                 gate_loss.backward()
                 optimizer2.step()
                 gate_loss_total += float(gate_loss.detach())
-                count += emb_clean.shape[0]
+                count += emb_enroll.shape[0]
             record2: dict[str, Any] = {
                 "stage": 2,
                 "epoch": epoch,
