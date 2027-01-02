@@ -112,9 +112,10 @@ The method is evaluated on the primary VGGFace-Ear protocol and on EarVN1.0 as
 an external stress test, comparing against a frozen clean baseline, masked
 probes without restoration, generic inpainting, fixed score fusion, and gating
 variants. The exported pipeline targets a Raspberry Pi 4B; its on-device latency
-measurement is left pending. The contribution is an empirical characterisation
-of when identity-aware restoration helps and what it costs on clean probes,
-rather than a new backbone or a state-of-the-art claim.
+measurement is left pending. The contribution is a method that couples
+occlusion-aware restoration with the frozen verifier through mask-guided
+identity-preserving training and a coverage gate, evaluated under a controlled
+protocol; we do not claim a new backbone or a state-of-the-art accuracy figure.
 
 The remainder of the paper is organised as follows. Section~II reviews related
 work; Section~III describes ROAR; Section~IV details the protocol; Section~V
