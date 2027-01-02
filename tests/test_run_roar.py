@@ -127,7 +127,12 @@ def test_roar_eval_runs_end_to_end(tmp_path: Path) -> None:
 
     payload = run_roar_eval(config, verifier=verifier)
 
-    assert set(payload["cells"]["rect_30"]) == {"original", "restored", "fused"}
+    assert set(payload["cells"]["rect_30"]) == {
+        "original",
+        "restored",
+        "fused",
+        "gated",
+    }
     assert (tmp_path / "run" / "metrics.json").is_file()
     assert (tmp_path / "table.csv").is_file()
     assert (tmp_path / "run" / "scores_rect_30_restored.csv").is_file()

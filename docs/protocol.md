@@ -1,4 +1,20 @@
-# Evaluation Protocol (v1.17)
+# Evaluation Protocol (v1.18)
+
+Version 1.18 (2027-01-02). Supersedes v1.17. Adds the coverage gate to the
+ROAR evaluation (`gate_coverage_tau = 0.01` under `roar:` in the eval configs):
+per probe, the mask predictor's predicted coverage ``mean(mask > 0.5)`` decides
+whether ROAR runs -- below tau the original embedding/score is used unchanged
+(bypass), at or above tau the restored score is used. New variant ``gated`` is
+reported next to ``original``/``restored``/``fused`` in `run_roar` (occluded
+cells) and as `gated_predmask` in the clean-probe control
+(`scripts/eval_roar_clean.py`); both report `gate_bypass_fraction` per cell
+and `paired_eer_delta_gated_minus_original` in run_roar. Expected behaviour:
+clean probes bypass (coverage 0.025-0.039% << 1%) so clean EER stays at E0
+0.1183; occluded probes stay above tau so the restoration gain is preserved.
+Threshold tau=0.01 was chosen from the clean-side coverage measurement (all
+clean probes <= 0.04%, protocol v1.17) before the occluded-side rerun; the
+occluded-side bypass fraction is reported and must be near zero for the gate
+to preserve the occlusion gain. No other parameter changed.
 
 Version 1.17 (2027-01-02). Supersedes v1.16. Clean-probe ROAR control results
 recorded (`results/tables/roar_clean_v13.csv`, 6,000 test pairs, verifier
@@ -513,6 +529,9 @@ experiment (see section 12).
   objective). A head-only retrain (`v1.4-roar-v13`) restores the fusion path;
   ROAR v4 tables replace the fused columns once committed. No thresholds,
   splits, or gates changed.
+- v1.18 adds the coverage gate (tau 0.01) as an evaluation-side variant, with
+  no retraining: clean-probe control (`gated_predmask`) and occlusion cells
+  (`gated`) are rerun and reported next to the existing variants.
 - v1.13 rerun note (2026-12-31): E1/E2 and E1-EarVN1.0 tables for `v1.3-ear`
   are committed. The first ROAR rerun attempt was invalid and its tables were
   discarded: ROAR checkpoints embed the frozen `v1.0-ear` verifier weights

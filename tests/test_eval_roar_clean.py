@@ -44,7 +44,7 @@ class _WideVerifier(torch.nn.Module):
         return torch.nn.functional.normalize(pooled, dim=1)
 
 
-def test_eval_roar_clean_reports_all_four_modes(tmp_path: Path) -> None:
+def test_eval_roar_clean_reports_all_five_modes(tmp_path: Path) -> None:
     _write_csv(
         tmp_path / "split.csv",
         ("image", "identity", "split"),
@@ -134,8 +134,12 @@ def test_eval_roar_clean_reports_all_four_modes(tmp_path: Path) -> None:
         "restored_predmask",
         "restored_zeromask",
         "fused_predmask",
+        "gated_predmask",
     }
-    assert len(rows) == 4
+    assert len(rows) == 5
+    # Gate metadata is recorded on every row.
+    assert all("gate_coverage_tau" in row for row in rows)
+    assert payload["gate"]["coverage_tau"] == 0.01
     for row in rows:
         assert 0.0 <= float(row["eer"]) <= 1.0
         assert "eer_ci_low" in row and "eer_ci_high" in row

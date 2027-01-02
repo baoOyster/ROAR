@@ -54,7 +54,11 @@ from eartrust.eval.run_e0 import (
     _git_commit,
     _resolve_device,
 )
-from eartrust.eval.run_roar import ROAREvalConfig, _load_roar_pipeline
+from eartrust.eval.run_roar import (
+    ROAREvalConfig,
+    _load_roar_pipeline,
+    apply_coverage_gate,
+)
 from eartrust.models.edgeface import EdgeFaceVerifier
 from eartrust.models.roar import ROARPipeline
 from eartrust.paths import PROJECT_ROOT
@@ -69,14 +73,16 @@ def _clean_restore_embeddings(
     batch_size: int,
     device: torch.device,
     mode: str,
-) -> tuple[dict[str, torch.Tensor], float, float]:
+) -> tuple[dict[str, torch.Tensor], dict[str, float], float]:
     """Embed restored probes for ``mode`` in {predmask, zeromask}.
 
-    Returns (embeddings, mean predicted mask coverage, mean predicted severity).
-    Mask statistics are NaN when the mask predictor did not run (zeromask).
+    Returns (embeddings, per-probe predicted mask coverage, mean predicted
+    severity). Coverage/severity are empty / NaN when the mask predictor did
+    not run (zeromask).
     """
     unique = sorted(set(probe_paths))
     embeddings: dict[str, torch.Tensor] = {}
+    coverage_by_path: dict[str, float] = {}
     coverage_weighted = 0.0
     severity_weighted = 0.0
     stat_count = 0
@@ -97,16 +103,17 @@ def _clean_restore_embeddings(
             output = pipeline.restore(batch, mask_arg)
             batch_embeddings = pipeline.verifier(output.restored).detach().cpu()
         if output.severity is not None:
-            coverage_weighted += (
-                float((output.mask > 0.5).float().mean().item()) * len(paths)
-            )
+            batch_coverage = (output.mask > 0.5).float().mean(dim=(1, 2, 3)).cpu().tolist()
+            coverage_weighted += float(sum(batch_coverage))
             severity_weighted += float(output.severity.mean().item()) * len(paths)
             stat_count += len(paths)
+            for path, coverage in zip(paths, batch_coverage, strict=True):
+                coverage_by_path[path] = float(coverage)
         for path, embedding in zip(paths, batch_embeddings, strict=True):
             embeddings[path] = embedding
     if stat_count:
-        return embeddings, coverage_weighted / stat_count, severity_weighted / stat_count
-    return embeddings, float("nan"), float("nan")
+        return embeddings, coverage_by_path, severity_weighted / stat_count
+    return embeddings, {}, float("nan")
 
 
 def _fused_predmask_scores(
@@ -210,15 +217,16 @@ def evaluate_config(
         "original": (original_scores, float("nan"), float("nan")),
     }
 
-    restored_pred, cov_pred, sev_pred = _clean_restore_embeddings(
+    restored_pred, coverage_pred, sev_pred = _clean_restore_embeddings(
         pipeline, probe_paths, data_root, config.input_size, config.batch_size, device, "predmask"
     )
     restored_zero, _, _ = _clean_restore_embeddings(
         pipeline, probe_paths, data_root, config.input_size, config.batch_size, device, "zeromask"
     )
+    restored_pred_scores = _pair_scores(test_manifest, enrollment, restored_pred)
     blocks["restored_predmask"] = (
-        _pair_scores(test_manifest, enrollment, restored_pred),
-        cov_pred,
+        restored_pred_scores,
+        float(np.mean(list(coverage_pred.values()))) if coverage_pred else float("nan"),
         sev_pred,
     )
     blocks["restored_zeromask"] = (
@@ -233,6 +241,26 @@ def evaluate_config(
         float("nan"),
         float("nan"),
     )
+    pair_coverages = np.asarray(
+        [coverage_pred.get(pair.path_b, 0.0) for pair in test_manifest.pairs],
+        dtype=np.float64,
+    )
+    gated_scores = apply_coverage_gate(
+        original_scores,
+        restored_pred_scores,
+        pair_coverages,
+        config.gate_coverage_tau,
+    )
+    bypass_fraction = (
+        float(np.mean([coverage < config.gate_coverage_tau for coverage in coverage_pred.values()]))
+        if coverage_pred
+        else float("nan")
+    )
+    blocks["gated_predmask"] = (
+        gated_scores,
+        float(np.mean(list(coverage_pred.values()))) if coverage_pred else float("nan"),
+        sev_pred,
+    )
 
     rows: list[dict[str, Any]] = []
     payload: dict[str, Any] = {
@@ -246,6 +274,10 @@ def evaluate_config(
             "revision": config.verifier_revision,
         },
         "counts": {"test_pairs": len(test_manifest), "unique_probes": len(probe_paths)},
+        "gate": {
+            "coverage_tau": config.gate_coverage_tau,
+            "bypass_fraction": None if np.isnan(bypass_fraction) else bypass_fraction,
+        },
         "modes": {},
     }
     for mode, (scores, coverage, severity) in blocks.items():
@@ -265,6 +297,10 @@ def evaluate_config(
             "mode": mode,
             "pred_mask_coverage": "" if np.isnan(coverage) else coverage,
             "pred_severity": "" if np.isnan(severity) else severity,
+            "gate_coverage_tau": config.gate_coverage_tau,
+            "gate_bypass_fraction": ""
+            if np.isnan(bypass_fraction)
+            else bypass_fraction,
         }
         for key in (
             "eer",

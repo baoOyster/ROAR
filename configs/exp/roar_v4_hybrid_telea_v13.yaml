@@ -25,6 +25,7 @@ roar:
   repo: baoOyster/eartrust-edgeface-s-ear
   file: roar_v4_head_v13.pt
   revision: v1.4-roar-v13
+  gate_coverage_tau: 0.01
 
 occlusion:
   types: [rect, blob, band, multi]

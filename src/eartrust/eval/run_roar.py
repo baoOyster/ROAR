@@ -5,7 +5,10 @@ comparison. For each cell the runner reports three variants:
 
 - ``original``: verifier on the occluded probe (equals E1);
 - ``restored``: verifier on the ROAR-restored probe;
-- ``fused``: reliability-head weighted score.
+- ``fused``: reliability-head weighted score;
+- ``gated``: coverage-gated ROAR -- use the restored score only when the mask
+  predictor's predicted coverage reaches ``gate_coverage_tau``, otherwise fall
+  back to the original score (protocol v1.17; clean probes stay at E0).
 
 Gain claims require the paired bootstrap interval of the EER difference to
 exclude zero (protocol v1.6).
@@ -43,7 +46,12 @@ from eartrust.eval.run_e0 import (
 )
 from eartrust.eval.run_e1 import _embed_occluded, _embed_paths, _mask_for
 from eartrust.models.edgeface import EdgeFaceVerifier
-from eartrust.models.roar import ROARConfig, ROARPipeline, strip_verifier_state
+from eartrust.models.roar import (
+    ROARConfig,
+    ROARPipeline,
+    mask_coverage,
+    strip_verifier_state,
+)
 from eartrust.paths import PROJECT_ROOT
 
 
@@ -75,6 +83,7 @@ class ROAREvalConfig:
     verifier_repo: str | None
     verifier_file: str | None
     verifier_revision: str | None
+    gate_coverage_tau: float = 0.01
 
     @classmethod
     def from_yaml(cls, path: str | Path) -> ROAREvalConfig:
@@ -114,6 +123,7 @@ class ROAREvalConfig:
                 verifier_repo=verifier.get("repo"),
                 verifier_file=verifier.get("file"),
                 verifier_revision=verifier.get("revision"),
+                gate_coverage_tau=float(roar.get("gate_coverage_tau", 0.01)),
             )
         except KeyError as exc:
             raise ValueError(f"missing config key: {exc}") from exc
@@ -121,6 +131,8 @@ class ROAREvalConfig:
             raise ValueError("experiment must not be empty")
         if config.input_size <= 0 or config.batch_size <= 0:
             raise ValueError("input_size and batch_size must be positive")
+        if not 0.0 <= config.gate_coverage_tau <= 1.0:
+            raise ValueError("gate_coverage_tau must be in [0, 1]")
         return config
 
 
@@ -193,9 +205,14 @@ def _restore_probes(
     batch_size: int,
     device: torch.device,
     prefill: str = "black",
-) -> dict[str, torch.Tensor]:
-    """Embed restored probes for every (spec, path); keys 'spec.label|path'."""
+) -> tuple[dict[str, torch.Tensor], dict[str, float]]:
+    """Embed restored probes for every (spec, path); keys 'spec.label|path'.
+
+    Returns the embeddings and the predicted mask coverage per key (fraction
+    of pixels with predicted mask > 0.5), used by the coverage gate.
+    """
     embeddings: dict[str, torch.Tensor] = {}
+    coverages: dict[str, float] = {}
     jobs: list[tuple[MaskSpec, str]] = [
         (spec, path) for spec in specs for path in sorted(set(probe_paths))
     ]
@@ -224,12 +241,28 @@ def _restore_probes(
             arrays.append(composed)
         tensor = torch.from_numpy(np.stack(arrays)).permute(0, 3, 1, 2)
         tensor = tensor.to(device=device, dtype=torch.float32).div_(255.0)
-        restored = pipeline.restore(tensor).restored
         with torch.inference_mode():
-            embeddings_batch = pipeline.verifier(restored).detach().cpu()
-        for (spec, path), embedding in zip(batch, embeddings_batch, strict=True):
-            embeddings[f"{spec.label}|{path}"] = embedding
-    return embeddings
+            restoration = pipeline.restore(tensor)
+            embeddings_batch = pipeline.verifier(restoration.restored).detach().cpu()
+            batch_coverage = mask_coverage(restoration.mask).cpu().tolist()
+        for (spec, path), embedding, coverage in zip(
+            batch, embeddings_batch, batch_coverage, strict=True
+        ):
+            key = f"{spec.label}|{path}"
+            embeddings[key] = embedding
+            coverages[key] = float(coverage)
+    return embeddings, coverages
+
+
+def apply_coverage_gate(
+    original_scores: np.ndarray,
+    restored_scores: np.ndarray,
+    coverages: np.ndarray,
+    tau: float,
+) -> np.ndarray:
+    """Per-pair coverage gate: restored score when coverage >= tau, else original."""
+    open_gate = np.asarray(coverages, dtype=np.float64) >= tau
+    return np.where(open_gate, restored_scores, original_scores)
 
 
 def _fused_scores(
@@ -238,12 +271,19 @@ def _fused_scores(
     original_embeddings: dict[str, torch.Tensor],
     restored_embeddings: dict[str, torch.Tensor],
     specs: tuple[MaskSpec, ...],
+    coverages: dict[str, float] | None = None,
+    gate_tau: float = 0.01,
 ) -> dict[str, dict[str, tuple[np.ndarray, np.ndarray, list[str]]]]:
-    """Compute original/restored/fused scores per spec with the reliability head."""
+    """Compute original/restored/fused/gated scores per spec.
+
+    ``gated`` falls back to the original score when the predicted mask coverage
+    of the occluded probe is below ``gate_tau`` (protocol v1.17).
+    """
     result: dict[str, dict[str, tuple[np.ndarray, np.ndarray, list[str]]]] = {}
     for spec in specs:
         originals: list[torch.Tensor] = []
         restored_scores: list[torch.Tensor] = []
+        pair_coverages: list[float] = []
         labels: list[int] = []
         clusters: list[str] = []
         for pair in manifest.pairs:
@@ -252,10 +292,20 @@ def _fused_scores(
             probe_restored = restored_embeddings[f"{spec.label}|{pair.path_b}"]
             originals.append((enrollment * probe_original).sum())
             restored_scores.append((enrollment * probe_restored).sum())
+            key = f"{spec.label}|{pair.path_b}"
+            pair_coverages.append(
+                float(coverages.get(key, 1.0)) if coverages is not None else 1.0
+            )
             labels.append(pair.label)
             clusters.append(_cluster(pair))
         original_arr = torch.stack(originals).numpy().astype(np.float64)
         restored_arr = torch.stack(restored_scores).numpy().astype(np.float64)
+        gated_arr = apply_coverage_gate(
+            original_arr,
+            restored_arr,
+            np.asarray(pair_coverages, dtype=np.float64),
+            gate_tau,
+        )
         weights = _pair_weights(
             pipeline,
             original_arr,
@@ -271,6 +321,11 @@ def _fused_scores(
             "restored": (restored_arr, np.asarray(labels, dtype=np.int64), clusters),
             "fused": (
                 fused.astype(np.float64),
+                np.asarray(labels, dtype=np.int64),
+                clusters,
+            ),
+            "gated": (
+                gated_arr.astype(np.float64),
                 np.asarray(labels, dtype=np.int64),
                 clusters,
             ),
@@ -401,7 +456,7 @@ def run_roar_eval(
     )
     original_embeddings.update(occluded_originals)
 
-    restored_embeddings = _restore_probes(
+    restored_embeddings, coverages = _restore_probes(
         pipeline,
         probe_paths,
         specs,
@@ -419,7 +474,22 @@ def run_roar_eval(
         original_embeddings,
         restored_embeddings,
         specs,
+        coverages=coverages,
+        gate_tau=config.gate_coverage_tau,
     )
+
+    bypass_fraction = {
+        spec.label: float(
+            np.mean(
+                [
+                    coverages.get(f"{spec.label}|{path}", 1.0)
+                    < config.gate_coverage_tau
+                    for path in set(probe_paths)
+                ]
+            )
+        )
+        for spec in specs
+    }
 
     cell_results: dict[str, dict[str, dict[str, float]]] = {}
     for spec in specs:
@@ -479,6 +549,11 @@ def run_roar_eval(
         "cells": cell_results,
         "paired_eer_delta_restored_minus_original": paired["restored_minus_original"],
         "paired_eer_delta_fused_minus_original": paired["fused_minus_original"],
+        "paired_eer_delta_gated_minus_original": paired["gated_minus_original"],
+        "gate": {
+            "coverage_tau": config.gate_coverage_tau,
+            "bypass_fraction_per_cell": bypass_fraction,
+        },
         "macro": _macro(cell_results, specs),
         "config": asdict(config),
     }
@@ -491,8 +566,10 @@ def run_roar_eval(
         "git_commit": payload["git_commit"] or "",
     }
     for spec in specs:
-        for variant in ("original", "restored", "fused"):
+        for variant in ("original", "restored", "fused", "gated"):
             table_row[f"eer_{spec.label}_{variant}"] = cell_results[spec.label][variant]["eer"]
+        table_row[f"gate_bypass_fraction_{spec.label}"] = bypass_fraction[spec.label]
+    table_row["gate_coverage_tau"] = config.gate_coverage_tau
     for key, value in paired.items():
         table_row[key] = value
     _write_table(config.table_path, table_row)
@@ -504,7 +581,7 @@ def _macro(
     specs: tuple[MaskSpec, ...],
 ) -> dict[str, float]:
     macro: dict[str, float] = {}
-    for variant in ("original", "restored", "fused"):
+    for variant in ("original", "restored", "fused", "gated"):
         macro[f"{variant}_eer"] = float(
             np.mean([cell_results[spec.label][variant]["eer"] for spec in specs])
         )
@@ -521,11 +598,12 @@ def _paired_bootstrap(
     seed: int,
     eer_metric,
 ) -> dict[str, Any]:
-    """Cluster-bootstrap CI of the EER difference (restored/fused vs original)."""
+    """Cluster-bootstrap CI of the EER difference (restored/fused/gated vs original)."""
     result: dict[str, Any] = {}
     for name, key in (
         ("restored_minus_original", "restored"),
         ("fused_minus_original", "fused"),
+        ("gated_minus_original", "gated"),
     ):
         per_cell: dict[str, list[float]] = {"low": [], "high": []}
         for spec in specs:
@@ -664,6 +742,7 @@ def main(argv: list[str] | None = None) -> int:
                     for key in (
                         "paired_eer_delta_restored_minus_original",
                         "paired_eer_delta_fused_minus_original",
+                        "paired_eer_delta_gated_minus_original",
                     )
                 },
             },

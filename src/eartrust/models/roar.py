@@ -128,6 +128,19 @@ class MaskGuidedRestorer(nn.Module):
         return torch.sigmoid(self.out(x))
 
 
+def mask_coverage(mask: Tensor, threshold: float = 0.5) -> Tensor:
+    """Per-sample fraction of pixels whose mask value exceeds ``threshold``.
+
+    Used as the occlusion detector that gates ROAR: clean probes yield near-zero
+    coverage, occluded probes yield coverage near the occlusion severity.
+    """
+    if mask.ndim != 4 or mask.shape[1] != 1:
+        raise ValueError(
+            f"expected mask with shape (B, 1, H, W), got {tuple(mask.shape)}"
+        )
+    return (mask > threshold).float().mean(dim=(1, 2, 3))
+
+
 class ReliabilityHead(nn.Module):
     """Predict original/restored fusion weights and a verification gate."""
 
