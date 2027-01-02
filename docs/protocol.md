@@ -1,4 +1,16 @@
-# Evaluation Protocol (v1.20)
+# Evaluation Protocol (v1.21)
+
+Version 1.21 (2027-01-02). Supersedes v1.20. The capacity-reference candidate
+`v1.4-ear` (EdgeFace-Base, 18.23M/1398.83 MFLOPs) was trained with the v1.20
+recipe and early-stopped after 5 epochs: best val EER 0.1152 at epoch 1, rising
+to 0.1316 by epoch 5 (loss 9.31 -> 1.22), worse than `v1.3-ear` (val 0.1131,
+epoch 8). The larger backbone overfits the 1,274-identity pooled train set
+faster and gives no accuracy gain for 4.6x the FLOPs. The candidate is
+abandoned: no E0 test was run, it is not promoted, and it is not added to the
+paper tables. The `v1.4-ear` HF tag holds the uploaded checkpoint/log as the
+record; the deployed verifier stays `v1.3-ear`. The below-0.10 clean-EER roadmap
+(seed ensembles, distillation, cohort score normalisation, recipe polish) stays
+not pursued. No threshold, split, or gate changed.
 
 Version 1.20 (2027-01-02). Supersedes v1.19. Permits one **capacity-reference**
 run, candidate tag `v1.4-ear`: EdgeFace-Base (`Idiap/EdgeFace-Base`, public
@@ -238,8 +250,9 @@ validated on those tables (v1.19): E1 0.2581, E2 (Telea) 0.2327, ROAR v2
 (`roar_v1_telea.pt`), not the final v2 stack -- rerunning it with v2 is pending
 (section 9). The v1.8 candidate (`v1.2-ear`) was trained and not promoted; the
 v1.10 EdgeFace-M candidate was abandoned because the M checkpoint was never
-released. As of v1.20, `v1.4-ear` (EdgeFace-Base) is a capacity-reference
-candidate for E0 only; the deployed verifier stays `v1.3-ear`. Any change
+released. The v1.20 capacity-reference candidate `v1.4-ear` (EdgeFace-Base) was trained
+and abandoned (v1.21): best val EER 0.1152 vs 0.1131 for `v1.3-ear`; no E0
+test, not in the paper. The deployed verifier stays `v1.3-ear`. Any change
 requires a version bump and a rerun of every affected experiment (see section
 12).
 
@@ -561,6 +574,11 @@ requires a version bump and a rerun of every affected experiment (see section
 
 ## 12. Change control
 
+- v1.21 (2027-01-02): capacity-reference candidate `v1.4-ear` (EdgeFace-Base)
+  trained and abandoned: best val EER 0.1152 (epoch 1) vs 0.1131 for
+  `v1.3-ear`, overfits faster (loss 9.31 -> 1.22, val 0.1316 by epoch 5); no
+  E0 test, not promoted, not added to the paper. The deployed verifier stays
+  `v1.3-ear`. No thresholds, splits, or gates changed.
 - v1.20 (2027-01-02): capacity-reference candidate `v1.4-ear` (EdgeFace-Base,
   18.23M params, 1398.83 MFLOPs; same v1.3-ear recipe/train pool; E0 only,
   no E1-E4/ROAR rerun; not deployable on Pi 4B). The deployed verifier stays

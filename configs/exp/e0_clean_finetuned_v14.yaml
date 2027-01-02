@@ -9,8 +9,9 @@ model:
   checkpoint: null
   checkpoint_repo: baoOyster/eartrust-edgeface-s-ear
   checkpoint_file: edgeface_base_ear_v14.pt
-  # v1.4-ear capacity-reference candidate (protocol v1.20). Tag is created by
-  # notebook 34 after upload; run E0 only after the tag exists.
+  # UNUSED: v1.4-ear (EdgeFace-Base) was trained and abandoned (protocol v1.21;
+  # best val EER 0.1152 vs 0.1131 for v1.3-ear). E0 was never run and the row is
+  # not in the paper. Tag v1.4-ear holds the checkpoint/log as the record.
   checkpoint_revision: v1.4-ear
   input_size: 112
   batch_size: 32
