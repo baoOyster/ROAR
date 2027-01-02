@@ -68,9 +68,9 @@ VGGFace-Ear, the frozen ear-adapted verifier reaches 11.83\% EER on clean pairs;
 synthetic occlusion raises the twelve-cell macro EER to 25.81\%, a generic
 Telea inpaint baseline lowers it to 23.27\%, and ROAR reduces it to 19.04\%
 (paired 95\% CI excludes zero in all 12 cells) while the coverage gate keeps
-clean probes at 11.85\%. External EarVN1.0 results show the same pattern; the
-accuracy-latency profile of the exported pipeline on a Raspberry Pi 4B is
-described and left for on-device measurement.
+clean probes at 11.85\%. External EarVN1.0 results show the same pattern. The
+exported pipeline uses a partial-INT8 policy for a Raspberry Pi 4B; its
+on-device latency remains to be measured.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -109,12 +109,17 @@ This paper introduces ROAR, a method with three coupled components:
 \end{itemize}
 
 The method is evaluated on the primary VGGFace-Ear protocol and on EarVN1.0 as
-an external stress test. The evaluation compares ROAR with a frozen clean
-baseline, masked probes without restoration, fixed restoration, fixed score
-fusion, and gating variants. A Raspberry Pi 4B benchmark reports the
-accuracy-latency trade-off of the exported pipeline.
+an external stress test, comparing against a frozen clean baseline, masked
+probes without restoration, generic inpainting, fixed score fusion, and gating
+variants. The exported pipeline targets a Raspberry Pi 4B; its on-device latency
+measurement is left pending. The contribution is an empirical characterisation
+of when identity-aware restoration helps and what it costs on clean probes,
+rather than a new backbone or a state-of-the-art claim.
 
-% TODO: add the paper organization paragraph and the precise novelty statement.
+The remainder of the paper is organised as follows. Section~II reviews related
+work; Section~III describes ROAR; Section~IV details the protocol; Section~V
+reports results and discussion; Section~VI discusses limitations and ethics; and
+Section~VII concludes.
 
 \section{Related Work}
 \subsection{Ear Biometrics and Benchmarks}
@@ -166,7 +171,8 @@ Inpaint-Anything into a multi-foundation diffusion pipeline that improves AUC
 on naturally occluded probes but regresses on cleaner sets and is impractical
 on edge hardware. ROAR differs sharply: a compact GAN-free mask-guided U-Net,
 frozen-verifier identity supervision, a deterministic probe-only mask bank with
-area sweeps, paired EER evaluation, and an INT8 Raspberry Pi 4B profile.
+area sweeps, paired EER evaluation, and a partial-INT8 export policy for a
+Raspberry Pi 4B (on-device measurement pending).
 
 \subsection{Edge Deployment and Quantization}
 Compact biometric models compress through NAS+distillation
@@ -183,8 +189,8 @@ uncooled sustained inference drops clock from 1.5\,GHz toward 600\,MHz within
 50\,s, and DeepEdgeBench \cite{baller2021deepedgebench} benchmarks generic
 FP32/INT8 workloads without biometric metrics. No prior work reports
 INT8-quantized ear restoration plus verification latency on a Pi 4B under
-sustained load; we fill this gap with a shared deterministic mask bank,
-paired accuracy reporting, and a throttling-aware benchmark.
+sustained load. We report the exported partial-INT8 artifact and leave the
+sustained on-device measurement pending.
 
 \section{Proposed Method}
 \subsection{Problem Formulation}
@@ -219,8 +225,9 @@ severity scalar:
 \end{equation}
 The soft mask is $\hat{m}=\sigma(\hat{m}_{\mathrm{logit}})$. The predicted mask
 is used as an input channel to the restorer; the severity is an auxiliary
-regression target and a gate feature. Ground-truth synthetic masks are used only
-during training, so the inference path does not require an occlusion annotation.
+regression target and the input to the rule-based gate tested in the E4
+ablation. Ground-truth synthetic masks are used only during training, so the
+inference path does not require an occlusion annotation.
 
 \subsection{Identity-Preserving Mask-Guided Restoration}
 The restorer $G$ takes the probe and the predicted mask and produces
@@ -332,22 +339,26 @@ verifier. The optional discriminator is absent at inference. The edge export
 contains the mask predictor, the restorer, and the verifier; the coverage gate is
 a threshold on the mask predictor's output and adds no parameters, and the
 reliability head is a small multilayer perceptron used only in the ablation.
-The evaluation reports model size, p50/p95 latency, and the accuracy-latency
-trade-off after post-training quantisation (Section~V-H).
+The evaluation reports the exported model size and the partial-INT8 quantisation
+policy (Section~V-H); the p50/p95 latency and sustained-load measurement on the
+Pi 4B is specified as E5 and left pending.
 
 \section{Experimental Setup}
 \subsection{Datasets and Splits}
 VGGFace-Ear is the primary dataset: 600 training identities, 60 test
 identities, and a validation split carved from the training identities. EarVN1.0
-is used as an external stress test and is never pooled with VGGFace-Ear. AWE for
-Segmentation provides ear masks for the segmentation component. A small
-phone-captured set is used only for qualitative and cross-device checks unless a
-later protocol version promotes it to the main test set. The primary verifier is
-EdgeFace-S fine-tuned on 1,274 train identities (510 VGGFace-Ear train
-identities, 114 EarVN1.0 train identities, and 650 identities from the UERC 2023
-web corpus), selected on 90 VGGFace-Ear validation identities, and then frozen
-at tag \texttt{v1.3-ear}; test identities are never used for adaptation, early
-stopping, or checkpoint selection.
+is used as an external stress test and is never pooled with VGGFace-Ear. The
+primary verifier is EdgeFace-S fine-tuned on 1,274 train identities (510
+VGGFace-Ear train identities, 114 EarVN1.0 train identities, and 650 identities
+from the UERC 2023 web corpus), selected on 90 VGGFace-Ear validation
+identities, and then frozen at tag \texttt{v1.3-ear}; test identities are never
+used for adaptation, early stopping, or checkpoint selection. Only the UERC
+2023 web corpus joins training: the UERC 2023 archive also contains the
+VGGFace-Ear corpus (including the 60 test identities), so the training manifest
+keeps only the PNG web images and excludes every image whose SHA-256 matches a
+VGGFace-Ear or EarVN1.0 manifest entry. Residual identity-level overlap across
+the UERC web corpus and the reference corpora cannot be fully audited and is
+disclosed in Section~VI.
 
 \subsection{Synthetic Occlusion Protocol}
 Occlusion is applied to probes only; enrollment images remain clean. The
@@ -360,7 +371,7 @@ the same function from training identities only.
 \subsection{Metrics and Statistics}
 The primary metric is EER. Secondary metrics are TAR at FAR $=10^{-2}$ and
 $10^{-3}$ (when the pair count permits), and ROC-AUC. Results are reported
-overall, per occlusion type, per severity, and per sharpness stratum. Confidence
+overall, per occlusion type, and per severity. Confidence
 intervals use identity-cluster bootstrap with 1,000 resamples. A difference is
 claimed only when the paired bootstrap interval excludes zero.
 
@@ -373,15 +384,17 @@ The comparison includes:
     \item E3: fixed score fusion of original and restored scores;
     \item E4: rule-based severity gate without learned weights;
     \item ROAR v1--v4: the proposed restoration stack variants (v1 black-fill;
-    v2 Telea-prefilled hybrid; v3 with the optional adversarial term; v4 with a
-    retrained reliability head), and the coverage-gated variant;
+    v2 Telea-prefilled hybrid; v3 with severity oversampling, masked-L1 loss
+    0.3 and the optional adversarial term; v4 with a retrained reliability
+    head), and the coverage-gated variant;
     \item clean-probe control: every stack applied to clean probes with and
     without the coverage gate.
 \end{itemize}
-Ablations remove the mask conditioning, the identity loss, the Telea prefill,
-the adversarial term, the learned fusion weights, and the coverage gate in turn.
-The same probe set, verifier, and validation threshold policy are used
-throughout.
+Ablations vary the input distribution (black-fill v1 vs Telea-prefilled v2), the
+severity weighting and adversarial term (v3), the reliability-head retraining
+(v4), fixed score fusion (E3), the rule-based severity gate (E4), and the
+coverage gate (clean-probe control). The same probe set, verifier, and
+validation threshold policy are used throughout.
 
 \subsection{Implementation and Reproducibility}
 All splits, verification pairs, and synthetic occlusion masks are frozen and
@@ -392,7 +405,8 @@ ROAR checkpoints are \texttt{roar\_v1.pt}, \texttt{roar\_v2\_telea.pt},
 retrained-head checkpoint at tag \texttt{v1.4-roar-v13}. Every reported row
 traces to a config in \texttt{configs/exp/} and to the git commit recorded in
 the corresponding \texttt{results/tables/*.csv}; the evaluation protocol is
-versioned in \texttt{docs/protocol.md} (v1.19).
+versioned in \texttt{docs/protocol.md} (v1.21; the reported tables follow
+v1.19).
 
 \section{Results and Discussion}
 \subsection{Clean and Occluded Baselines}
@@ -432,9 +446,10 @@ with severity: $-1.8$ to $-3.3$ points at 10\% occlusion, $-4.9$ to $-10.6$ at
 30\%, and $-8.2$ to $-17.0$ at 50\%. The stack therefore beats the generic
 Telea inpainting baseline by 4.23 points and recovers 6.77 of the 13.98-point
 E1 degradation (48\% of the gap). For reference, the black-composite-trained
-stack (v1) reaches 23.92\% with 7 of 12 significant cells; adding the optional
-adversarial term (v3) gives 19.89\% (12 of 12 significant), and retraining the
-reliability head (v4) keeps the restored score at 19.89\% (fused 19.92\%).
+stack (v1) reaches 23.92\% with 7 of 12 significant cells; the
+severity-oversampled variant with masked-L1 loss 0.3 and the adversarial term
+(v3) gives 19.89\% (12 of 12 significant), and retraining the reliability head
+(v4) keeps the restored score at 19.89\% (fused 19.92\%).
 These results confirm that matching the training and deployment input
 distributions matters more than any single hyper-parameter.
 
@@ -442,10 +457,10 @@ distributions matters more than any single hyper-parameter.
 The ROAR stack, trained on EdgeFace-S embeddings, was additionally evaluated
 with the frozen VGG16-BN verifier (its embeddings are on a different geometry).
 On the same mask bank the restored variant lowers the macro EER from 34.48\% to
-33.27\%, with paired bootstrap CIs excluding zero in the high-severity cells
-(the fused row of that earlier transfer table uses an untrained head and is
-not used, protocol v1.14). This indicates that the restoration component
-transfers across verifier geometries.
+33.27\%, with paired bootstrap CIs excluding zero in 6 of 12 cells (e.g.\
+rect\_50 and multi\_50; the fused row of that earlier transfer table uses an
+untrained head and is not used, protocol v1.14). This indicates that the
+restoration component transfers across verifier geometries.
 
 \subsection{Ablation Study}
 Recomputing the comparison variants directly from the stored pair scores
@@ -460,9 +475,10 @@ levels it is allowed to gate ($\tau=0$ and $10$: 19.04\%; $\tau=30$: 19.80\%).
 For the v3/v4 stack the same grid peaks at $\alpha=0.25$ (19.70\% vs 19.89\%
 restored), and the reliability head retrained for the \texttt{v1.3-ear}
 verifier (v4) reaches 19.92\% fused versus 19.89\% restored; the difference is
-$+0.03$ points with a paired bootstrap CI spanning zero. The adversarial term
-(v3) gives 19.89\% and the black-fill variant (v1) reaches 23.92\% (7 of 12
-cells significant). The value of ROAR in its current form lies entirely in the
+$+0.03$ points with a paired bootstrap CI spanning zero. The v3 changes
+(severity oversampling, masked-L1 loss 0.3, adversarial term) give 19.89\% and
+the black-fill variant (v1) reaches 23.92\% (7 of 12 cells significant). The
+value of ROAR in its current form lies entirely in the
 identity-aware restoration and the coverage gate, not in the learned fusion
 stage; we report this negative result for the head alongside the positive
 restoration result.
@@ -539,10 +555,13 @@ but does not eliminate this risk. The learned reliability head did not improve
 on the restored score, and the coverage gate relies on the mask predictor
 recognising clean probes; the older v1 predictor fails this test. The method is
 evaluated on ear crops, and its behaviour under extreme blur, motion, or low
-light remains to be measured. The phone-captured set is biometric data and
-requires consent; it is not committed to the repository. Dataset licences
-restrict redistribution, and the released model must state the licence and the
-training data used.
+light remains to be measured. The UERC 2023 web corpus joins training through
+image-level SHA-256 exclusion only; residual identity-level overlap with the
+VGGFace-Ear or EarVN1.0 identities cannot be fully audited and must be
+considered when reading the absolute clean EER. Any self-captured phone images
+would be biometric data requiring consent and are not committed to the
+repository. Dataset licences restrict redistribution, and the released model
+must state the licence and the training data used.
 
 \section{Conclusion}
 We presented ROAR, a mask-guided identity-preserving restoration stack for ear
