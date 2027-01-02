@@ -31,8 +31,8 @@ diagrams (inference, pair scoring, training, and edge export paths).
 │  ├─ paths.py     # data root via EARTRUST_DATA
 │  ├─ data/        # readers, splits, occlusion (synthetic masking), transforms
 │  ├─ models/      # EdgeFace wrapper, ROAR mask predictor/restorer, reliability head
-│  ├─ train/       # train_seg, train_verifier, train_gan
-│  ├─ eval/        # protocol, metrics (EER/TAR/ROC-AUC), per-occlusion-level report
+│  ├─ train/       # train_roar, finetune_verifier (plus baseline_vgg16)
+│  ├─ eval/        # metrics (EER/TAR/ROC-AUC), run_e0/e1/inpaint/roar, clean control
 │  └─ edge/        # export, quantize (QAT/PTQ), benchmark running ON the Pi
 ├─ scripts/        # thin CLI entrypoints, call into src/
 ├─ tests/          # tests for metrics, splits, mask compositing
@@ -149,21 +149,39 @@ benchmark owner.
 
 See [`docs/finetune_edgeface_ear.md`](docs/finetune_edgeface_ear.md) for the
 EdgeFace-S ear adaptation workflow, Colab/Drive setup, checkpoint upload, and E0
-rerun. The zero-shot verifier failed E0 (45.9% EER); the fine-tuned verifier
-(`v1.0-ear`) passed the gate (13.98% EER, 95% CI 11.25-16.81%) and is frozen
-for E1/ROAR runs.
+rerun. The zero-shot verifier failed E0 (45.9% EER). The promoted frozen
+verifier is **`v1.3-ear`** (EdgeFace-S fine-tuned on 1,274 pooled train
+identities: VGGFace-Ear 510 + EarVN1.0 114 + UERC 2023 web corpus 650; 20
+epochs max, early stopping patience 4). E0 test EER **11.83%** (95% CI
+9.88-14.05%, ROC-AUC 0.9485), gate passed. The previous `v1.0-ear`
+(510 identities, 13.98% EER) is retained for the earlier tables.
 
-## Planned experiment order
+## Headline results (protocol v1.19)
+
+| Condition | Test metric (VGGFace-Ear) |
+|---|---|
+| E0 clean (`v1.3-ear`) | EER **11.83%** (95% CI 9.88-14.05), ROC-AUC 0.9485 |
+| E1 occluded, no restoration (12-cell macro) | EER 25.81% |
+| E2 Telea inpaint (macro) | EER 23.27% |
+| ROAR v2 (Telea hybrid) restored / gated (macro) | EER **19.04%** (paired CI < 0 in 12/12 cells) |
+| ROAR v2 clean-probe control (coverage gate, tau 0.01) | EER 11.85% (99.4% of clean probes bypass) |
+| EarVN1.0 external (E1 -> ROAR restored, macro; v1 Telea stack) | 28.65% -> 24.11% |
+| Edge benchmark (E5) | pending (no Pi 4B numbers yet) |
+
+Numbers come from `results/tables/*_v13.csv` (see `docs/protocol.md` v1.19).
+
+## Experiment order (v1.3-ear configs)
 
 | ID | Contents | Config |
 |---|---|---|
-| E0 | verification baseline on clean images | `configs/exp/e0_clean.yaml` |
-| E1 | baseline on masked images (no restoration) | `configs/exp/e1_masked.yaml` |
-| E2 | fixed restoration, then verification | `configs/exp/e2_restore.yaml` |
-| E3 | fixed score fusion (original + restored) | `configs/exp/e3_fusion.yaml` |
-| E4 | gate baseline without learned reliability weights | `configs/exp/e4_gate.yaml` |
-| ROAR | mask-guided identity-preserving restoration + reliability fusion/gate | `configs/model/roar.yaml` |
-| E5 | INT8 benchmark on Pi 4B | `configs/exp/e5_edge.yaml` |
+| E0 | clean verification baseline (zero-shot `e0_clean.yaml`; `v1.0-ear` `e0_clean_finetuned.yaml`; promoted `v1.3-ear` `e0_clean_finetuned_v13.yaml`) | `configs/exp/e0_clean_finetuned_v13.yaml` |
+| E1 | masked probes, no restoration | `configs/exp/e1_masked_v13.yaml` |
+| E2 | generic Telea inpaint, then verification | `configs/exp/e2_inpaint_v13.yaml` |
+| E3 | fixed score fusion grid (from ROAR scores) | `configs/exp/e3_e4_v2_v13.yaml` |
+| E4 | rule-based severity gate (from ROAR scores) | `configs/exp/e3_e4_v2_v13.yaml` |
+| ROAR v1–v4 | mask-guided restoration stacks | `configs/exp/roar_v{1,2,3,4}_*_v13.yaml` |
+| clean control | all ROAR stacks on clean probes | `configs/exp/roar_v*_v13.yaml` (via `scripts/eval_roar_clean.py`) |
+| E5 | INT8 benchmark on Pi 4B | not yet measured |
 
 E1 is the reference point: if restoration does not beat E1 with statistical
 significance, that conclusion is itself the research result.

@@ -216,8 +216,12 @@ v1.0-v1.2 remain in git history.
 
 Status: `v1.3-ear` (EdgeFace-S, pooled 1,274 identities) is the primary frozen
 verifier as of v1.11 (E0 test EER 0.1183, gate pass). The E1-E4 and ROAR
-tables still hold `v1.0-ear` rows (test EER 0.1398) and must be rerun against
-`v1.3-ear`. The v1.8 candidate (`v1.2-ear`) was trained and not promoted; the
+evaluations were rerun against `v1.3-ear` (v1.13) and the coverage gate was
+validated on those tables (v1.19): E1 0.2581, E2 (Telea) 0.2327, ROAR v2
+(Telea hybrid) restored/gated 0.1904; EarVN1.0 external E1 0.2865 -> restored
+0.2411. The EarVN1.0 external run uses the Telea-prefilled v1 stack
+(`roar_v1_telea.pt`), not the final v2 stack -- rerunning it with v2 is pending
+(section 9). The v1.8 candidate (`v1.2-ear`) was trained and not promoted; the
 v1.10 EdgeFace-M candidate was abandoned because the M checkpoint was never
 released. Any change requires a version bump and a rerun of every affected
 experiment (see section 12).
@@ -492,12 +496,19 @@ experiment (see section 12).
 - Blur control: run E1 and E2 on the sigma 1.0 and sigma 2.0 blur-only probe sets
   of the primary test split.
 - E2, E3, and E4 must use the identical probe set and frozen verifier used by E1.
-- ROAR-L and ROAR-G are the proposed method conditions: predicted-mask guided
-  restoration with the identity-preserving loss, reliability-aware fusion, and a
-  gate. They are compared with E2-E4 and ablated component by component.
-- The gate input is the estimated occlusion ratio, an image-quality score, and the
-  verifier similarity; it must not read the ground-truth occlusion mask at test
-  time.
+- ROAR variants (v1.13): v1 = black-fill trained stack (`roar_v1.pt`), v2 =
+  Telea-prefilled hybrid with grid sampling, masked-L1 and validation selection
+  (`roar_v2_telea.pt`), v3 = v2 + perceptual-cell weighting and the optional
+  PatchGAN term (`roar_v3_telea.pt`), v4 = v3 with the reliability head
+  retrained for `v1.3-ear` (`roar_v4_head_v13.pt`). They are compared with
+  E2-E4 and ablated component by component. The deployed output is the restored
+  score of v2 with the coverage gate (v1.18); the reliability head (v4) is
+  reported as an ablation (fused 0.1992 vs restored 0.1989 macro EER).
+- The gate input is the estimated occlusion ratio (predicted mask coverage
+  ``mean(mask > 0.5)`` for the implemented coverage gate, v1.18), an optional
+  image-quality score, and the verifier similarity; it must not read the
+  ground-truth occlusion mask at test time. The implemented coverage gate uses
+  tau = 0.01 chosen from the clean probes (v1.17-v1.19).
 - Report the latency of each variant (section 10) so the Pareto comparison is
   possible.
 
@@ -533,6 +544,14 @@ experiment (see section 12).
 
 ## 12. Change control
 
+- v1.19 (2027-01-02): coverage gate validated on the rerun tables. Occluded
+  bypass fraction 0.000 and gated == restored in all 12 cells (v1/v2/v3/v4);
+  clean control passes for v2/v3/v4 (gated back to E0 0.1183-0.1185) but fails
+  for v1 (45.5% bypass, gated 0.1248). No thresholds, splits, or gates changed.
+- v1.18 (2027-01-02) adds the coverage gate (tau 0.01) as an evaluation-side
+  variant, with no retraining: clean-probe control (`gated_predmask`) and
+  occlusion cells (`gated`) are rerun and reported next to the existing
+  variants.
 - v1.16 (2027-01-01): clean-probe ROAR control added (`scripts/eval_roar_clean.py`,
   `roar_clean_v13`): all ROAR stacks evaluated on clean probes to complete the
   evaluation; no thresholds, splits, or gates changed.
@@ -545,13 +564,6 @@ experiment (see section 12).
   objective). A head-only retrain (`v1.4-roar-v13`) restores the fusion path;
   ROAR v4 tables replace the fused columns once committed. No thresholds,
   splits, or gates changed.
-- v1.19 (2027-01-02): coverage gate validated on the rerun tables. Occluded
-  bypass fraction 0.000 and gated == restored in all 12 cells (v1/v2/v3/v4);
-  clean control passes for v2/v3/v4 (gated back to E0 0.1183-0.1185) but fails
-  for v1 (45.5% bypass, gated 0.1248). No thresholds, splits, or gates changed.
-- v1.18 adds the coverage gate (tau 0.01) as an evaluation-side variant, with
-  no retraining: clean-probe control (`gated_predmask`) and occlusion cells
-  (`gated`) are rerun and reported next to the existing variants.
 - v1.13 rerun note (2026-12-31): E1/E2 and E1-EarVN1.0 tables for `v1.3-ear`
   are committed. The first ROAR rerun attempt was invalid and its tables were
   discarded: ROAR checkpoints embed the frozen `v1.0-ear` verifier weights

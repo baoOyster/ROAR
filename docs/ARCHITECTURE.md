@@ -2,17 +2,20 @@
 
 Source of truth: `src/eartrust/models/roar.py` + `configs/model/roar.yaml`.
 All module sizes are actual parameter counts of the frozen checkpoints
-(`v1.0-ear` verifier, `v1.1-roar-telea` pipeline).
+(`v1.3-ear` verifier, `v2` Telea-hybrid ROAR stack, `roar_v2_telea.pt`).
 
 ROAR is a small trainable restoration stack wrapped around a frozen ear
 verifier. One probe goes through: mask prediction -> mask-guided U-Net
 restoration -> frozen embedding. Two probes are compared by cosine similarity
 of their restored embeddings.
 
-The primary method per the results table is the **restored path**: score pairs
-from restored embeddings only. The `ReliabilityHead` branch is an evaluated
-ablation (learned fusion 23.13% EER vs restored-only 22.11%) and is NOT
-exported to ONNX.
+The deployed method per the results table is the **restored path plus the
+coverage gate** (v1.18): a probe whose predicted mask covers less than 1% of
+the image (`mean(mask > 0.5) < 0.01`) bypasses the restorer and is scored with
+the original embedding, which keeps clean probes at the E0 level (clean control
+11.85% EER for v2 vs 11.83% original, 99.4% of probes bypass). The
+`ReliabilityHead` branch is an evaluated ablation (v4 retrained head: fused
+19.92% EER vs restored-only 19.89% macro) and is NOT exported to ONNX.
 
 ## 1. Restored path (single probe)
 
@@ -95,7 +98,29 @@ flowchart TD
 
 `pair_forward` also embeds the original (unrestored) probes to get `e_o(a)`,
 `e_o(b)` and `s_o`, plus the two severity scalars. Those are inputs to the
-`ReliabilityHead` ablation only; the deployed decision uses `s_r`.
+`ReliabilityHead` ablation only.
+
+### 2.1 Coverage gate (deployed decision)
+
+The mask predictor runs on the (Telea-prefilled) probe and produces the soft
+mask `M`. Its coverage `c = mean(M > 0.5)` decides which score is used:
+
+```mermaid
+flowchart TD
+    P["Probe x (Telea-prefilled)"] --> MP["MaskPredictor → soft mask M"]
+    MP --> C["coverage c = mean(M > 0.5)"]
+    C --> Q{"c >= τ_coverage ?"}
+    Q -->|"no — clean probe"| SO["s_o = cos(e_o(a), e_o(b))<br/>restorer bypassed"]
+    Q -->|"yes — occluded probe"| SR["s_r = cos(e_r(a), e_r(b))"]
+    SO --> D["genuine if s >= τ_eer"]
+    SR --> D
+```
+
+`τ_coverage = 0.01` was chosen from the clean-probe control (all v2/v3/v4
+clean probes have coverage 0.025-0.039%) and validated on the 12 occlusion
+cells (bypass fraction 0.000; gated == restored). The v1 stack (older mask
+predictor, mean clean coverage 2.70%) fails the clean control: 45.5% bypass,
+gated 12.48% vs 11.83% original; v1 is a negative-result baseline only.
 
 ## 3. Ablation only — ReliabilityHead (never exported)
 
@@ -110,8 +135,10 @@ flowchart TD
     H --> G["gate logit z<br/>(returned; not used by the deployed path)"]
 ```
 
-Learned fusion was evaluated and underperforms the restored-only score
-(23.13% vs 22.11% EER). Only the restored path is exported and benchmarked.
+Learned fusion was evaluated and does not beat the restored-only score (v4
+retrained head: fused 19.92% vs restored 19.89% macro EER; v1-v3 checkpoints
+have an untrained head, protocol v1.14). Only the restored path plus the
+coverage gate is exported and benchmarked.
 
 ## 4. Training graph (two stages, never exported)
 
@@ -127,7 +154,7 @@ flowchart TD
      Xr --> L2["Visible-region L1<br/>vs clean probe"]
      Xr --> L2b["Masked-region L1 (v2/v3 config)<br/>vs clean probe"]
     MP --> L3["Mask BCE + severity L1<br/>vs target mask"]
-    Xr --> L4["Adversarial loss (ROAR-G only)<br/>via PatchGAN discriminator (0.17M)"]
+    Xr --> L4["Adversarial loss (v3 only)<br/>via PatchGAN discriminator (0.17M)"]
     L1 --> L["Total restoration loss"]
      L2 --> L
      L2b --> L
@@ -137,27 +164,39 @@ flowchart TD
 
 `configs/train/roar_v3_telea.yaml` adds to the stage-1 recipe: weighted
 per-sample cell sampling (`occlusion.spec_weights`, severity-0.5 cells x3,
-severity-0.3 x1.5), masked L1 at 0.3, adversarial (ROAR-G), and 36 epochs.
+severity-0.3 x1.5), masked L1 at 0.3, adversarial (v3), and 36 epochs.
 
-### Stage 2 — ReliabilityHead (restoration frozen)
+### Stage 2 — ReliabilityHead (restoration frozen, ablation only)
 
 ```mermaid
 flowchart TD
-    E["Original + restored embeddings<br/>s_o, s_r (genuine vs impostor pairs)"] --> H["ReliabilityHead"]
-    H --> F["Fused scores"]
-    F --> L["Pairwise ranking loss<br/>genuine > impostor + margin"]
+    O["Original branch<br/>s_o = cos(e_o(a), e_o(b))"] --> H["ReliabilityHead"]
+    R["Restored branch<br/>s_r = cos(e_r(a), e_r(b))"] --> H
+    S["Severities<br/>ρ_a, ρ_b"] --> H
+    H --> F["w_o, w_r = softmax → s = w_o·s_o + w_r·s_r<br/>+ gate logit z"]
+    F --> L["Pairwise ranking / BCE loss<br/>(genuine vs impostor pairs)"]
 ```
+
+Before v1.14 both branches received the same score tensor, so `w_o·s + w_r·s =
+s` made the loss independent of the head weights; the stage-2 objective now
+feeds the original and restored branch scores separately
+(regression tests in `tests/test_roar_checkpoint.py`). Even so the retrained
+head (v4) does not beat the restored score; the gate logit is not used by the
+deployed path (the deployed gate is the coverage gate, section 2.1).
 
 ## 5. Edge export path (what actually runs on the Pi)
 
 ```mermaid
 flowchart LR
-    CKPT["roar_v1_telea.pt<br/>(HF tag v1.1-roar-telea)"] --> EXPORT["export_restored_path()<br/>torch.onnx.trace, opset 17"]
-    EXPORT --> FP32["roar_fp32.onnx<br/>1.6 MB"]
-    FP32 --> PTQ["quantize.py<br/>static INT8, 100 calibration images"]
-    PTQ --> INT8["roar_int8.onnx<br/>0.5 MB"]
-    INT8 --> PI["Pi 4B benchmark<br/>p50/p95, RAM, throttle"]
+    CKPT["roar_v2_telea.pt<br/>(deployed v2 stack)"] --> EXPORT["export_restored_path()<br/>torch.onnx.trace, opset 17"]
+    EXPORT --> FP32["roar_fp32.onnx<br/>~1.6 MB"]
+    FP32 --> PTQ["quantize.py<br/>PTQ INT8, 500 calibration images"]
+    PTQ --> INT8["roar_int8.onnx<br/>~0.5 MB"]
+    INT8 --> PI["Pi 4B benchmark (E5)<br/>p50/p95, RAM, throttle — pending"]
 ```
+
+The coverage gate runs on the mask predictor's output inside the exported
+graph's mask head; E5 numbers are not yet measured.
 
 ## Notes
 
@@ -165,9 +204,11 @@ flowchart LR
   `(B, 3, 112, 112)`, float32 in `[0, 1]`, already Telea-prefilled. Output:
   embedding `(B, 512)`, L2-normalized. The verifier wrapper does the
   `[0,1] -> [-1,1]` rescale inside the exported graph.
-- Trainable total (ROAR-L) is ~0.61M params (MaskPredictor 0.10M + Restorer
+- The verifier inside the graph is `v1.3-ear`
+  (`edgeface_s_gamma_05_ear_v13.pt` @ tag `v1.3-ear`).
+- Trainable total of the stack is ~0.61M params (MaskPredictor 0.10M + Restorer
   0.24M + ReliabilityHead 0.27M); the frozen verifier (3.65M) is never updated.
-- PatchGAN discriminator (0.17M) exists only for ROAR-G training and is never
+- PatchGAN discriminator (0.17M) exists only for v3 training and is never
   exported.
 - `pair_forward` runs both probes; diagram 1 is the per-probe encoder, diagram 2
   is the pair view.

@@ -5,6 +5,32 @@ VGGFace-Ear identities before E0. The zero-shot EdgeFace-S baseline failed E0
 (EER 0.459), so the verifier must be ear-adapted, frozen, and re-evaluated under
 the protocol in [`docs/protocol.md`](protocol.md).
 
+## 0. Current promoted verifier: `v1.3-ear`
+
+The tables in this repo are produced with the frozen **`v1.3-ear`** checkpoint
+(`edgeface_s_gamma_05_ear_v13.pt`, tag `v1.3-ear` on
+`baoOyster/eartrust-edgeface-s-ear`). It is EdgeFace-S fine-tuned with the v1.9
+recipe (protocol v1.9/v1.11):
+
+| | `v1.0-ear` (first verifier) | `v1.3-ear` (promoted, current) |
+|---|---|---|
+| Train identities | 510 VGGFace-Ear | 1,274 = 510 VGGFace-Ear + 114 EarVN1.0 + 650 UERC 2023 web |
+| Train images | 191,389 | 225,076 (UERC 2023 audit: 14,002 PNG) |
+| Epochs | 12 | 20 max, early stopping patience 4 (val EER) |
+| lr / weight decay | 1e-4 / 0.05 | 1e-4 / 0.05 |
+| Augmentation | affine + color jitter, no flip | same |
+| Validation | 90 VGGFace-Ear identities (34,262 images) | same (early-stop + checkpoint on val EER) |
+| Test E0 | 13.98% (CI 11.25-16.81%) | **11.83%** (CI 9.88-14.05%, ROC-AUC 0.9485) |
+
+Run it with `configs/train/finetune_edgeface_ear_v13.yaml` (train) and
+`configs/exp/e0_clean_finetuned_v13.yaml` (E0), or the Colab notebook
+`notebooks/31_finetune_edgeface_ear_v13.ipynb`. The `v1.3-ear` train requires
+`manifests/split_uerc2023.csv` (committed, audited by `scripts/audit_uerc2023.py`;
+see protocol section 3.4) and the EarVN1.0 archive. The remaining sections of
+this guide describe the original **`v1.0-ear`** workflow, which is still the
+template for a new verifier; the v1.3 differences are the train pool, the 20
+epoch cap with early stopping, and the v13 config/notebook names.
+
 ## 1. What is trained
 
 - Backbone: EdgeFace-S (`edgeface_s_gamma_05`), initialized from the upstream
@@ -22,7 +48,10 @@ into separate folders.
 
 ## 2. Configuration
 
-Main config: `configs/train/finetune_edgeface_ear.yaml`.
+First-verifier config (`v1.0-ear`): `configs/train/finetune_edgeface_ear.yaml`
+(the promoted `v1.3-ear` uses `configs/train/finetune_edgeface_ear_v13.yaml`,
+which adds `extra_train_manifests`, `early_stopping_patience: 4` and
+`train_transform: default`).
 
 Important fields:
 
@@ -211,20 +240,23 @@ shutil.copy2(run_dir / 'training_config.json', stage / 'training_config.json')
 Then upload with `HfApi.upload_folder` to
 `baoOyster/eartrust-edgeface-s-ear`. Do not upload `last_state.pt` or data.
 
-Create a tag such as `v1.0-ear` and update the revision in
-`configs/exp/e0_clean_finetuned.yaml`:
+Create a tag (the current promoted one is `v1.3-ear`; the first verifier used
+`v1.0-ear`) and set the revision and file in the E0 config
+(`configs/exp/e0_clean_finetuned.yaml` for v1.0; `configs/exp/e0_clean_finetuned_v13.yaml`
+for v1.3):
 
 ```yaml
 checkpoint_repo: baoOyster/eartrust-edgeface-s-ear
-checkpoint_file: edgeface_s_gamma_05_ear.pt
-checkpoint_revision: v1.0-ear
+checkpoint_file: edgeface_s_gamma_05_ear.pt        # v1.3-ear uses edgeface_s_gamma_05_ear_v13.pt
+checkpoint_revision: v1.0-ear                      # v1.3-ear for the promoted checkpoint
 ```
 
 ## 8. Re-run E0 locally
 
 ```bash
 hf auth login
-python -m eartrust.eval.run_e0 --config configs/exp/e0_clean_finetuned.yaml
+python -m eartrust.eval.run_e0 --config configs/exp/e0_clean_finetuned_v13.yaml
+# (first-verifier E0: configs/exp/e0_clean_finetuned.yaml)
 ```
 
 E0 passes only if test EER is at most 0.30 and the 95% identity-bootstrap CI
