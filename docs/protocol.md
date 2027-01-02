@@ -1,4 +1,20 @@
-# Evaluation Protocol (v1.16)
+# Evaluation Protocol (v1.17)
+
+Version 1.17 (2027-01-02). Supersedes v1.16. Clean-probe ROAR control results
+recorded (`results/tables/roar_clean_v13.csv`, 6,000 test pairs, verifier
+`v1.3-ear`). Every stack's `original` mode equals E0 (EER 0.1183), sanity
+passes. Findings: (1) the mask predictor recognises clean probes -- predicted
+mask coverage 0.025-0.039% for v2/v3/v4 (v1's older predictor 2.70%, confused);
+(2) the restorer is not the identity on clean images: with an all-zero mask it
+still raises EER by +0.50 to +1.03 points (v2 +0.50, v3/v4 +1.03), and with
+the predicted mask v2 +0.60, v3/v4 +1.05, v1 +1.27; (3) reliability-head
+fusion halves the clean cost but does not remove it (fused v2 +0.35, v1 +0.42,
+v3 +0.57, v4 +0.90); (4) ROAR therefore must be applied conditionally: bypass
+the restorer/fusion when the predicted mask coverage is below a threshold, so
+clean probes stay at 0.1183 while occluded probes keep the restoration gain
+(macro EER 0.2582 -> 0.1988, v1.15). Paired significance of the clean-loss
+deltas is not recomputed here (summary tables only; marginal CIs overlap).
+No threshold, split, or gate changed.
 
 Version 1.16 (2027-01-01). Supersedes v1.15. Adds the clean-probe ROAR control
 (`scripts/eval_roar_clean.py`): the ROAR restoration stacks (v1, v2, v3, v4)
