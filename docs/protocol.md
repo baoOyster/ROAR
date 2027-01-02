@@ -1,4 +1,19 @@
-# Evaluation Protocol (v1.19)
+# Evaluation Protocol (v1.20)
+
+Version 1.20 (2027-01-02). Supersedes v1.19. Permits one **capacity-reference**
+run, candidate tag `v1.4-ear`: EdgeFace-Base (`Idiap/EdgeFace-Base`, public
+checkpoint `edgeface_base.pt`, 18.23M parameters, 1398.83 MFLOPs at 112x112)
+fine-tuned with the exact v1.3-ear recipe and train data (1,274 pooled
+identities, 225,076 images), validation and early stopping on the 90
+VGGFace-Ear validation identities. This candidate is **E0 only** (clean test):
+it answers whether the 0.1183 EER of `v1.3-ear` is limited by backbone
+capacity, and it does not fit the Raspberry Pi 4B deployment budget (5.0x
+parameters, 4.6x FLOPs of EdgeFace-S). E1-E4 and ROAR are not rerun with
+`v1.4-ear`; the deployed verifier stays `v1.3-ear`. The remaining roadmap
+options for pushing clean EER below 0.10 (seed ensembles, Base-to-S
+distillation, cohort score normalisation, recipe polish) are deliberately not
+pursued: the paper claim is the relative occlusion gain and the coverage gate,
+not an absolute clean-EER threshold. No threshold, split, or gate changed.
 
 Version 1.19 (2027-01-02). Supersedes v1.18. The coverage gate
 (`gate_coverage_tau = 0.01`) was rerun and validated. Occluded 12 cells with the
@@ -223,8 +238,10 @@ validated on those tables (v1.19): E1 0.2581, E2 (Telea) 0.2327, ROAR v2
 (`roar_v1_telea.pt`), not the final v2 stack -- rerunning it with v2 is pending
 (section 9). The v1.8 candidate (`v1.2-ear`) was trained and not promoted; the
 v1.10 EdgeFace-M candidate was abandoned because the M checkpoint was never
-released. Any change requires a version bump and a rerun of every affected
-experiment (see section 12).
+released. As of v1.20, `v1.4-ear` (EdgeFace-Base) is a capacity-reference
+candidate for E0 only; the deployed verifier stays `v1.3-ear`. Any change
+requires a version bump and a rerun of every affected experiment (see section
+12).
 
 ## 1. Scope
 
@@ -544,6 +561,12 @@ experiment (see section 12).
 
 ## 12. Change control
 
+- v1.20 (2027-01-02): capacity-reference candidate `v1.4-ear` (EdgeFace-Base,
+  18.23M params, 1398.83 MFLOPs; same v1.3-ear recipe/train pool; E0 only,
+  no E1-E4/ROAR rerun; not deployable on Pi 4B). The deployed verifier stays
+  `v1.3-ear`. The below-0.10 clean-EER roadmap (seed ensembles, distillation,
+  cohort score normalisation, recipe polish) is deliberately not pursued. No
+  thresholds, splits, or gates changed.
 - v1.19 (2027-01-02): coverage gate validated on the rerun tables. Occluded
   bypass fraction 0.000 and gated == restored in all 12 cells (v1/v2/v3/v4);
   clean control passes for v2/v3/v4 (gated back to E0 0.1183-0.1185) but fails

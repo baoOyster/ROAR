@@ -175,6 +175,7 @@ Numbers come from `results/tables/*_v13.csv` (see `docs/protocol.md` v1.19).
 | ID | Contents | Config |
 |---|---|---|
 | E0 | clean verification baseline (zero-shot `e0_clean.yaml`; `v1.0-ear` `e0_clean_finetuned.yaml`; promoted `v1.3-ear` `e0_clean_finetuned_v13.yaml`) | `configs/exp/e0_clean_finetuned_v13.yaml` |
+| E0 capacity ref | EdgeFace-Base `v1.4-ear` (18.23M, 5x params) — E0 only, not deployed (protocol v1.20) | `configs/exp/e0_clean_finetuned_v14.yaml` |
 | E1 | masked probes, no restoration | `configs/exp/e1_masked_v13.yaml` |
 | E2 | generic Telea inpaint, then verification | `configs/exp/e2_inpaint_v13.yaml` |
 | E3 | fixed score fusion grid (from ROAR scores) | `configs/exp/e3_e4_v2_v13.yaml` |
