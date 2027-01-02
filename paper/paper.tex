@@ -342,7 +342,7 @@ a threshold on the mask predictor's output and adds no parameters, and the
 reliability head is a small multilayer perceptron used only in the ablation.
 The evaluation reports the exported model size and the partial-INT8 quantisation
 policy (Section~V-H); the p50/p95 latency and sustained-load measurement on the
-Pi 4B is specified as E5 and left pending.
+Pi 4B is left pending.
 
 \section{Experimental Setup}
 \subsection{Datasets and Splits}
@@ -573,9 +573,10 @@ lowers it to 23.27\%, and ROAR's Telea-prefilled restoration lowers it to
 19.04\%, with paired 95\% CIs excluding zero in all 12 cells and 48\% of the
 occlusion-induced degradation recovered. A coverage gate on the predicted mask
 keeps clean-probe EER at 11.85\% (v2) while never bypassing an occluded probe.
-The learned reliability head did not improve on the restored score, and the
-adversarial term and the black-fill variant did not help; the identity-aware
-restoration is the source of the gain. External EarVN1.0 validation shows the
+The learned reliability head did not improve on the restored score, and the v3
+variant changes (severity oversampling, masked-L1 loss, adversarial term) and
+the black-fill variant did not help; the identity-aware restoration is the
+source of the gain. External EarVN1.0 validation shows the
 same pattern at a smaller absolute scale (28.65\% to 24.11\%). The sustained
 Raspberry Pi 4B latency of the exported INT8 pipeline remains to be measured,
 and the synthetic occlusion protocol leaves real-world occlusion as an open
