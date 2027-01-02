@@ -1,4 +1,20 @@
-# Evaluation Protocol (v1.18)
+# Evaluation Protocol (v1.19)
+
+Version 1.19 (2027-01-02). Supersedes v1.18. The coverage gate
+(`gate_coverage_tau = 0.01`) was rerun and validated. Occluded 12 cells with the
+`v1.3-ear` verifier: the bypass fraction is 0.000 in every cell for v1/v2/v3/v4
+and `gated` EER equals `restored` to six decimals (macro: original 0.2581; v1
+0.2392, v2 0.1904, v3 0.1989, v4 0.1989) -- the gate never discards a restored
+occluded probe. Clean-probe control (6,000 test pairs): for v2/v3/v4, 99.4-99.7%
+of clean probes bypass, so `gated_predmask` returns to E0 (v2 0.1185, v3/v4
+0.1183; `original` 0.1183), removing the clean cost recorded in v1.17. For v1
+the gate fails the clean control: its older mask predictor gives mean clean
+coverage 2.70% (>> 0.01), only 45.5% bypass and `gated_predmask` is 0.1248
+(+0.65 points vs original); v1 stays a negative-result baseline and its `fused`
+columns remain invalid (v1.14). The v4 E3/E4 recompute (no inference) carries a
+one-pair numerical drift (restored rect_10 0.136333 -> 0.136000, macro 0.198875);
+E3 alpha=0.25 0.1972 and the E4 gate result stand as in v1.15. No threshold,
+split, or gate changed.
 
 Version 1.18 (2027-01-02). Supersedes v1.17. Adds the coverage gate to the
 ROAR evaluation (`gate_coverage_tau = 0.01` under `roar:` in the eval configs):
@@ -529,6 +545,10 @@ experiment (see section 12).
   objective). A head-only retrain (`v1.4-roar-v13`) restores the fusion path;
   ROAR v4 tables replace the fused columns once committed. No thresholds,
   splits, or gates changed.
+- v1.19 (2027-01-02): coverage gate validated on the rerun tables. Occluded
+  bypass fraction 0.000 and gated == restored in all 12 cells (v1/v2/v3/v4);
+  clean control passes for v2/v3/v4 (gated back to E0 0.1183-0.1185) but fails
+  for v1 (45.5% bypass, gated 0.1248). No thresholds, splits, or gates changed.
 - v1.18 adds the coverage gate (tau 0.01) as an evaluation-side variant, with
   no retraining: clean-probe control (`gated_predmask`) and occlusion cells
   (`gated`) are rerun and reported next to the existing variants.
